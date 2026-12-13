@@ -11,6 +11,8 @@ const {
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || "donorme_secret_key_2026";
 
+const normalizeDigits = (val = "") => String(val).replace(/\D/g, "");
+
 // POST /api/v1/auth/register
 router.post("/register", async (req, res) => {
   try {
@@ -153,6 +155,55 @@ router.post("/login", async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Server error during login."
+    });
+  }
+});
+
+// POST /api/v1/auth/forgot-password
+router.post("/forgot-password", async (req, res) => {
+  try {
+    const { email, newPassword } = req.body;
+
+    if (!email || !newPassword) {
+      return res.status(400).json({
+        success: false,
+        message: "Please enter your email and new password."
+      });
+    }
+
+    if (newPassword.length < 8) {
+      return res.status(400).json({
+        success: false,
+        message: "New password must be at least 8 characters."
+      });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+
+    let account = await DonorAccount.findOne({ email: normalizedEmail });
+    if (!account) account = await RequesterAccount.findOne({ email: normalizedEmail });
+    if (!account) account = await AdminAccount.findOne({ email: normalizedEmail });
+
+    if (!account) {
+      return res.status(404).json({
+        success: false,
+        message: "No account found with that email address."
+      });
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    account.password = await bcrypt.hash(newPassword, salt);
+    await account.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Password reset successful. You can now log in with your new password."
+    });
+  } catch (error) {
+    console.error("Forgot password error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while resetting password."
     });
   }
 });

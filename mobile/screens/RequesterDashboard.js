@@ -1,686 +1,728 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   StyleSheet,
   Text,
   View,
-  ScrollView,
-  TouchableOpacity,
-  Alert,
-  StatusBar,
-  ActivityIndicator,
-  Modal,
   TextInput,
-  Pressable,
-  KeyboardAvoidingView,
-  Platform,
+  TouchableOpacity,
+  ScrollView,
+  RefreshControl,
 } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
+import RequesterHomeTab from '../components/RequesterHomeTab';
+import RequesterMyRequestsTab from '../components/RequesterMyRequestsTab';
+import RequesterNotificationsTab from '../components/RequesterNotificationsTab';
+import RequesterProfileTab from '../components/RequesterProfileTab';
+import UserProfileAndChatModals from '../components/UserProfileAndChatModals';
 
-const FALLBACK_API_URL = 'http://192.168.68.111:5000/api/v1';
-const BLOOD_TYPES = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
-const URGENCY_LEVELS = ['Normal', 'Urgent', 'Critical'];
+const INITIAL_NOTIFICATIONS = [
+  {
+    id: 'notif-seed-1',
+    type: 'Requests',
+    title: 'New Blood Request Nearby',
+    body: 'Urgent O+ blood request posted in Zamboanga City.',
+    time: 'Just now',
+    unread: true,
+    targetTab: 'Home',
+  },
+];
+
+const formatNowTime = () => {
+  const now = new Date();
+  return now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+};
 
 export default function RequesterDashboard({
   currentUser,
+  authToken = '',
+  apiUrl = 'http://localhost:5000/api/v1',
+  activeScreen = 'Home',
+  onNavigate,
   onLogout,
-  apiUrl = FALLBACK_API_URL,
 }) {
-  const [activeTab, setActiveTab] = useState('Home');
-  const [requests, setRequests] = useState([]);
-  const [notifications, setNotifications] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  const [showNotificationsModal, setShowNotificationsModal] = useState(false);
-
-  const [showCreateModal, setShowCreateModal] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [patientName, setPatientName] = useState('');
-  const [bloodType, setBloodType] = useState('O+');
-  const [unitsNeeded, setUnitsNeeded] = useState('1');
-  const [hospitalName, setHospitalName] = useState('');
-  const [location, setLocation] = useState('Zamboanga City');
-  const [contactNumber, setContactNumber] = useState(
-    currentUser?.phoneNumber || ''
+  const [activeTab, setActiveTab] = useState(
+    activeScreen === 'My Requests' ||
+      activeScreen === 'Profile' ||
+      activeScreen === 'Notifications'
+      ? activeScreen
+      : 'Home'
   );
-  const [urgency, setUrgency] = useState('Urgent');
-  const [notes, setNotes] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [requests, setRequests] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const firstName = currentUser?.fullName?.split(' ')[0] || 'User';
+  const [commentsByPost, setCommentsByPost] = useState({});
+  const [expandedCommentPostId, setExpandedCommentPostId] = useState(null);
+  const [commentDrafts, setCommentDrafts] = useState({});
+  const [postingCommentId, setPostingCommentId] = useState(null);
 
-  const fetchMyRequests = async () => {
-    try {
-      setLoading(true);
-      const query = currentUser?.id ? `?requesterId=${currentUser.id}` : '';
-      const response = await fetch(`${apiUrl}/requests${query}`);
-      const data = await response.json();
+  const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
+  const [notifFilter, setNotifFilter] = useState('All');
+  const knownRequestIdsRef = useRef(new Set());
+  const isFirstFetchRef = useRef(true);
 
-      if (response.ok && Array.isArray(data.requests)) {
-        setRequests(data.requests);
-      }
-    } catch (error) {
-      console.error('Error fetching requester requests:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [dmThreads, setDmThreads] = useState({});
+  const [activeChatPeer, setActiveChatPeer] = useState(null);
+  const [activeChatPostContext, setActiveChatPostContext] = useState(null);
+  const [dmInput, setDmInput] = useState('');
+  const [sendingDm, setSendingDm] = useState(false);
 
-  const fetchNotifications = async () => {
-    if (!currentUser?.id) return;
-    try {
-      const response = await fetch(
-        `${apiUrl}/notifications?recipientId=${currentUser.id}`
-      );
-      const data = await response.json();
-      if (response.ok && Array.isArray(data.notifications)) {
-        setNotifications(data.notifications);
-      }
-    } catch (error) {
-      console.error('Error fetching notifications:', error);
-    }
-  };
+  const [menuRequest, setMenuRequest] = useState(null);
+  const [profileModalUser, setProfileModalUser] = useState(null);
+  const [profileModalPostContext, setProfileModalPostContext] = useState(null);
+  const [actionLoading, setActionLoading] = useState(false);
+
+  const currentUserId = String(currentUser?.id || currentUser?._id || 'me');
+  const currentUserName = currentUser?.fullName || 'Requester';
 
   useEffect(() => {
-    fetchMyRequests();
-    fetchNotifications();
-  }, [currentUser?.id]);
-
-  useEffect(() => {
-    if (currentUser?.phoneNumber && !contactNumber) {
-      setContactNumber(currentUser.phoneNumber);
-    }
-  }, [currentUser?.phoneNumber]);
-
-  const resetCreateForm = () => {
-    setPatientName('');
-    setBloodType('O+');
-    setUnitsNeeded('1');
-    setHospitalName('');
-    setLocation('Zamboanga City');
-    setContactNumber(currentUser?.phoneNumber || '');
-    setUrgency('Urgent');
-    setNotes('');
-  };
-
-  const handleCreateRequest = async () => {
-    const parsedUnits = Number(unitsNeeded);
-
     if (
-      !patientName.trim() ||
-      !bloodType ||
-      !unitsNeeded.trim() ||
-      Number.isNaN(parsedUnits) ||
-      parsedUnits < 1 ||
-      !hospitalName.trim() ||
-      !location.trim() ||
-      !contactNumber.trim()
+      activeScreen === 'Home' ||
+      activeScreen === 'My Requests' ||
+      activeScreen === 'Profile' ||
+      activeScreen === 'Notifications'
     ) {
-      Alert.alert(
-        'Missing Information',
-        'Please fill out all required fields and enter at least 1 unit.'
-      );
-      return;
+      setActiveTab(activeScreen);
     }
+  }, [activeScreen]);
 
-    try {
-      setSubmitting(true);
+  const getRequestId = (item) => String(item?._id || item?.id || '');
 
-      const response = await fetch(`${apiUrl}/requests`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          requester: currentUser?.id,
-          patientName: patientName.trim(),
-          bloodType,
-          unitsNeeded: parsedUnits,
-          hospitalName: hospitalName.trim(),
-          location: location.trim(),
-          contactNumber: contactNumber.trim(),
-          urgency,
-          notes: notes.trim(),
-        }),
-      });
+  const pushNotification = useCallback(
+    (type, title, body, targetTab = 'Home') => {
+      const newEntry = {
+        id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        type,
+        title,
+        body,
+        time: formatNowTime(),
+        unread: true,
+        targetTab,
+      };
+      setNotifications((prev) => [newEntry, ...prev]);
+    },
+    []
+  );
 
-      const data = await response.json();
-
-      if (!response.ok) {
-        Alert.alert(
-          'Submission Failed',
-          data.message || 'Could not publish blood request.'
-        );
-        return;
+  const resolveRequesterProfile = useCallback(
+    (item) => {
+      if (item?.requester && typeof item.requester === 'object') {
+        return {
+          id: String(item.requester._id || item.requester.id || 'user'),
+          fullName: item.requester.fullName || 'Requester',
+          role: item.requester.role || 'Blood Requester',
+          email: item.requester.email || 'Not provided',
+          bloodType:
+            item.requester.bloodType || item.bloodType || 'Not specified',
+          phoneNumber:
+            item.requester.phoneNumber || item.contactNumber || 'Not provided',
+        };
       }
 
-      setShowCreateModal(false);
-      resetCreateForm();
-      await fetchMyRequests();
+      return {
+        id: String(item?.requester || currentUserId),
+        fullName: item?.requesterName || currentUserName,
+        role: currentUser?.role || 'Blood Requester',
+        email: currentUser?.email || 'Not provided',
+        bloodType: item?.bloodType || currentUser?.bloodType || 'Not specified',
+        phoneNumber:
+          item?.contactNumber || currentUser?.phoneNumber || 'Not provided',
+      };
+    },
+    [currentUser, currentUserId, currentUserName]
+  );
 
-      Alert.alert(
-        'Request Published',
-        'Your blood request has been saved and is now active.'
-      );
-    } catch (error) {
-      Alert.alert(
-        'Connection Error',
-        'Could not connect to the server. Please make sure the backend is running.'
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleUpdateStatus = async (requestId, newStatus) => {
-    try {
-      const response = await fetch(`${apiUrl}/requests/${requestId}/status`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newStatus }),
-      });
-      const data = await response.json();
-
-      if (!response.ok) {
-        Alert.alert('Update Failed', data.message || 'Could not update status.');
-        return;
+  const fetchRequests = useCallback(
+    async (isRefresh = false, isBackgroundPoll = false) => {
+      if (!isBackgroundPoll) {
+        if (isRefresh) {
+          setRefreshing(true);
+        } else {
+          setLoading(true);
+        }
       }
 
-      await fetchMyRequests();
-      Alert.alert('Status Updated', `Request marked as ${newStatus}.`);
-    } catch (error) {
-      Alert.alert('Connection Error', 'Could not reach the backend server.');
-    }
-  };
+      try {
+        const headers = {
+          Accept: 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        };
+        const response = await fetch(`${apiUrl}/requests`, { headers });
+        const data = await response.json();
 
-  const handleDeleteRequest = (requestItem) => {
-    Alert.alert(
-      'Delete Blood Request',
-      `Are you sure you want to delete the request for ${requestItem.patientName}?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              const response = await fetch(
-                `${apiUrl}/requests/${requestItem._id}`,
-                { method: 'DELETE' }
-              );
-              if (response.ok) {
-                await fetchMyRequests();
-              } else {
-                Alert.alert('Delete Failed', 'Could not delete blood request.');
+        if (response.ok) {
+          const list = Array.isArray(data)
+            ? data
+            : Array.isArray(data.requests)
+            ? data.requests
+            : [];
+          setRequests(list);
+
+          setCommentsByPost((prev) => {
+            const next = { ...prev };
+            list.forEach((reqItem) => {
+              const rId = getRequestId(reqItem);
+              if (
+                rId &&
+                Array.isArray(reqItem.comments) &&
+                reqItem.comments.length > 0
+              ) {
+                next[rId] = reqItem.comments.map((c, idx) => ({
+                  id: c._id || c.id || `srv-c-${rId}-${idx}`,
+                  authorId: String(c.authorId || c.userId || 'peer'),
+                  authorName: c.authorName || c.userName || 'Community Member',
+                  authorRole: c.authorRole || 'Member',
+                  bloodType: c.bloodType || 'Not specified',
+                  phoneNumber: c.phoneNumber || 'Not provided',
+                  email: c.email || 'Not provided',
+                  text: c.text || c.message || '',
+                  time: c.time || c.createdAt || formatNowTime(),
+                }));
               }
-            } catch (error) {
-              Alert.alert('Connection Error', 'Could not reach the backend server.');
-            }
+            });
+            return next;
+          });
+
+          const currentIds = new Set(list.map(getRequestId).filter(Boolean));
+          if (!isFirstFetchRef.current) {
+            list.forEach((reqItem) => {
+              const rId = getRequestId(reqItem);
+              if (rId && !knownRequestIdsRef.current.has(rId)) {
+                pushNotification(
+                  'Requests',
+                  `New ${reqItem.bloodType || ''} Blood Request`,
+                  `${reqItem.patientName || 'Patient'} at ${
+                    reqItem.hospitalName || 'Hospital'
+                  } (${reqItem.urgency || 'Urgent'})`,
+                  'Home'
+                );
+              }
+            });
+          } else {
+            isFirstFetchRef.current = false;
+          }
+          knownRequestIdsRef.current = currentIds;
+        }
+      } catch (error) {
+        // Keep existing list if offline
+      } finally {
+        if (!isBackgroundPoll) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [apiUrl, authToken, pushNotification]
+  );
+
+  useEffect(() => {
+    fetchRequests(false, false);
+  }, [fetchRequests]);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      fetchRequests(false, true);
+    }, 8000);
+    return () => clearInterval(interval);
+  }, [fetchRequests]);
+
+  const myCreatedRequests = useMemo(() => {
+    if (!currentUserId || currentUserId === 'me') return requests;
+
+    return requests.filter((item) => {
+      const ownerId =
+        typeof item?.requester === 'object'
+          ? item?.requester?._id || item?.requester?.id
+          : item?.requester;
+      return !ownerId || String(ownerId) === currentUserId;
+    });
+  }, [requests, currentUserId]);
+
+  const stats = useMemo(() => {
+    const total = myCreatedRequests.length;
+    const active = myCreatedRequests.filter(
+      (r) => (r?.status || 'Active').toLowerCase() === 'active'
+    ).length;
+    const fulfilled = myCreatedRequests.filter(
+      (r) => (r?.status || '').toLowerCase() === 'fulfilled'
+    ).length;
+    return { total, active, fulfilled };
+  }, [myCreatedRequests]);
+
+  const unreadNotifCount = useMemo(
+    () => notifications.filter((n) => n.unread).length,
+    [notifications]
+  );
+
+  const filteredNotifications = useMemo(() => {
+    if (notifFilter === 'All') return notifications;
+    return notifications.filter((n) => n.type === notifFilter);
+  }, [notifications, notifFilter]);
+
+  const filteredRequests = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+
+    return myCreatedRequests.filter((item) => {
+      const itemStatus = (item?.status || 'Active').toLowerCase();
+      const matchesStatus =
+        statusFilter === 'All' || itemStatus === statusFilter.toLowerCase();
+
+      if (!matchesStatus) return false;
+      if (!q) return true;
+
+      const patient = (item?.patientName || '').toLowerCase();
+      const hospital = (item?.hospitalName || '').toLowerCase();
+      const blood = (item?.bloodType || '').toLowerCase();
+      const location = (item?.location || '').toLowerCase();
+      const urgency = (item?.urgency || '').toLowerCase();
+
+      return (
+        patient.includes(q) ||
+        hospital.includes(q) ||
+        blood.includes(q) ||
+        location.includes(q) ||
+        urgency.includes(q)
+      );
+    });
+  }, [myCreatedRequests, searchQuery, statusFilter]);
+
+  const handleNavigation = (tabName) => {
+    setActiveTab(tabName);
+    if (tabName === 'Notifications') {
+      setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
+    }
+    if (typeof onNavigate === 'function') {
+      onNavigate(tabName);
+    }
+  };
+
+  const handleOpenProfileFromPost = (item) => {
+    const author = resolveRequesterProfile(item);
+    setProfileModalPostContext({
+      postId: getRequestId(item),
+      patientName: item.patientName || 'Blood Request',
+      bloodType: item.bloodType || 'O+',
+      hospitalName: item.hospitalName || 'Hospital',
+    });
+    setProfileModalUser(author);
+  };
+
+  const handleOpenProfileFromCommenter = (comment, item) => {
+    setProfileModalPostContext({
+      postId: getRequestId(item),
+      patientName: item.patientName || 'Blood Request',
+      bloodType: item.bloodType || 'O+',
+      hospitalName: item.hospitalName || 'Hospital',
+    });
+    setProfileModalUser({
+      id: comment.authorId,
+      fullName: comment.authorName,
+      role: comment.authorRole || 'Community Member',
+      bloodType: comment.bloodType || 'Not specified',
+      phoneNumber: comment.phoneNumber || 'Not provided',
+      email: comment.email || 'Not provided',
+    });
+  };
+
+  const handleOpenDirectMessage = (peerUser, postContext = null) => {
+    const peerKey = String(peerUser?.id || peerUser?.fullName || 'peer');
+    setProfileModalUser(null);
+    setActiveChatPostContext(postContext);
+    setActiveChatPeer({
+      id: peerKey,
+      fullName: peerUser?.fullName || 'User',
+      role: peerUser?.role || 'Member',
+      bloodType: peerUser?.bloodType || 'Not specified',
+      phoneNumber: peerUser?.phoneNumber || 'Not provided',
+      email: peerUser?.email || 'Not provided',
+    });
+
+    setDmThreads((prev) => {
+      if (prev[peerKey]) return prev;
+      return {
+        ...prev,
+        [peerKey]: [
+          {
+            id: `dm-welcome-${peerKey}`,
+            senderId: peerKey,
+            senderName: peerUser?.fullName || 'User',
+            text: postContext
+              ? `Hi! I'm available to talk about the ${postContext.bloodType} request for ${postContext.patientName} at ${postContext.hospitalName}.`
+              : 'Hi! How can I help you?',
+            time: formatNowTime(),
+            isMine: false,
           },
-        },
-      ]
+        ],
+      };
+    });
+  };
+
+  const handleSendDirectMessage = async () => {
+    const trimmed = dmInput.trim();
+    if (!trimmed || !activeChatPeer) return;
+
+    const peerKey = activeChatPeer.id;
+    const outgoingMsg = {
+      id: `msg-${Date.now()}`,
+      senderId: currentUserId,
+      senderName: currentUserName,
+      text: trimmed,
+      time: formatNowTime(),
+      isMine: true,
+    };
+
+    setDmThreads((prev) => ({
+      ...prev,
+      [peerKey]: [...(prev[peerKey] || []), outgoingMsg],
+    }));
+    setDmInput('');
+    setSendingDm(true);
+
+    try {
+      const headers = {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      };
+      await fetch(`${apiUrl}/messages`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          recipientId: peerKey,
+          senderId: currentUserId,
+          senderName: currentUserName,
+          message: trimmed,
+          requestId: activeChatPostContext?.postId || null,
+        }),
+      }).catch(() => null);
+    } finally {
+      setSendingDm(false);
+    }
+
+    pushNotification(
+      'Messages',
+      `Message sent to ${activeChatPeer.fullName}`,
+      trimmed,
+      'Notifications'
     );
   };
 
-  const handleMarkNotificationRead = async (notifId) => {
+  const handleAddComment = async (item) => {
+    const reqId = getRequestId(item);
+    if (!reqId) return;
+    const draft = (commentDrafts[reqId] || '').trim();
+    if (!draft) return;
+
+    setPostingCommentId(reqId);
+    const newComment = {
+      id: `cmt-${Date.now()}`,
+      authorId: currentUserId,
+      authorName: currentUserName,
+      authorRole: currentUser?.role || 'Blood Requester',
+      bloodType: currentUser?.bloodType || 'Not specified',
+      phoneNumber: currentUser?.phoneNumber || 'Not provided',
+      email: currentUser?.email || 'Not provided',
+      text: draft,
+      time: formatNowTime(),
+    };
+
+    setCommentsByPost((prev) => ({
+      ...prev,
+      [reqId]: [...(prev[reqId] || []), newComment],
+    }));
+    setCommentDrafts((prev) => ({ ...prev, [reqId]: '' }));
+    setExpandedCommentPostId(reqId);
+
     try {
-      const response = await fetch(`${apiUrl}/notifications/${notifId}/read`, {
-        method: 'PUT',
-      });
-      if (response.ok) {
-        setNotifications((prev) =>
-          prev.map((n) => (n._id === notifId ? { ...n, isRead: true } : n))
-        );
+      const headers = {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      };
+      await fetch(`${apiUrl}/requests/${reqId}/comments`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          authorId: currentUserId,
+          authorName: currentUserName,
+          text: draft,
+        }),
+      }).catch(() => null);
+    } finally {
+      setPostingCommentId(null);
+    }
+
+    pushNotification(
+      'Comments',
+      `New comment on ${item.patientName || 'Blood Request'}`,
+      `${currentUserName}: "${draft}"`,
+      activeTab
+    );
+  };
+
+  const handleUpdateStatus = async (item, nextStatus) => {
+    const id = getRequestId(item);
+    setActionLoading(true);
+
+    try {
+      if (id) {
+        const headers = {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        };
+        await fetch(`${apiUrl}/requests/${id}`, {
+          method: 'PATCH',
+          headers,
+          body: JSON.stringify({ status: nextStatus }),
+        });
       }
+
+      setRequests((prev) =>
+        prev.map((r) =>
+          getRequestId(r) === id ? { ...r, status: nextStatus } : r
+        )
+      );
+      setMenuRequest(null);
+      pushNotification(
+        'Requests',
+        `Request marked ${nextStatus}`,
+        `${item.patientName || 'Blood Request'} is now ${nextStatus}.`,
+        'My Requests'
+      );
     } catch (error) {
-      console.error('Error marking notification read:', error);
+      setRequests((prev) =>
+        prev.map((r) =>
+          getRequestId(r) === id ? { ...r, status: nextStatus } : r
+        )
+      );
+      setMenuRequest(null);
+    } finally {
+      setActionLoading(false);
     }
   };
 
-  const activeCount = requests.filter((r) => r.status === 'Active').length;
-  const fulfilledCount = requests.filter((r) => r.status === 'Fulfilled').length;
-  const closedCount = requests.filter((r) => r.status === 'Closed').length;
-  const unreadCount = notifications.filter((n) => !n.isRead).length;
+  const handleDeleteRequest = async (item) => {
+    const id = getRequestId(item);
+    setActionLoading(true);
 
-  const formatCount = (num) => String(num).padStart(2, '0');
+    try {
+      if (id) {
+        const headers = {
+          Accept: 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        };
+        await fetch(`${apiUrl}/requests/${id}`, {
+          method: 'DELETE',
+          headers,
+        });
+      }
 
-  const navigation = [
+      setRequests((prev) => prev.filter((r) => getRequestId(r) !== id));
+      setMenuRequest(null);
+    } catch (error) {
+      setRequests((prev) => prev.filter((r) => getRequestId(r) !== id));
+      setMenuRequest(null);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleEditRequest = (item) => {
+    setMenuRequest(null);
+    if (typeof onNavigate === 'function') {
+      onNavigate('EditRequest', item);
+    }
+  };
+
+  const getCardProps = (item, index) => {
+    const reqId = getRequestId(item) || String(index);
+    return {
+      reqId,
+      author: resolveRequesterProfile(item),
+      comments: commentsByPost[reqId] || [],
+      isCommentOpen: expandedCommentPostId === reqId,
+      draftValue: commentDrafts[reqId] || '',
+      postingComment: postingCommentId === reqId,
+      onToggleComments: (targetId) =>
+        setExpandedCommentPostId((prev) => (prev === targetId ? null : targetId)),
+      onChangeCommentDraft: (targetId, txt) =>
+        setCommentDrafts((prev) => ({ ...prev, [targetId]: txt })),
+      onSubmitComment: handleAddComment,
+      onOpenPostAuthorProfile: handleOpenProfileFromPost,
+      onOpenCommenterProfile: handleOpenProfileFromCommenter,
+      onOpenDirectMessage: handleOpenDirectMessage,
+      onOpenPostMenu: (targetItem) => setMenuRequest(targetItem),
+    };
+  };
+
+  const navItems = [
     { name: 'Home', icon: 'home-outline', activeIcon: 'home' },
-    { name: 'My Requests', icon: 'document-text-outline', activeIcon: 'document-text' },
-    { name: 'Notifications', icon: 'notifications-outline', activeIcon: 'notifications' },
-    { name: 'Profile', icon: 'person-circle-outline', activeIcon: 'person-circle' },
+    {
+      name: 'My Requests',
+      icon: 'document-text-outline',
+      activeIcon: 'document-text',
+    },
+    {
+      name: 'Notifications',
+      icon: 'notifications-outline',
+      activeIcon: 'notifications',
+    },
+    {
+      name: 'Profile',
+      icon: 'person-circle-outline',
+      activeIcon: 'person-circle',
+    },
   ];
 
-  const handleNavigation = (tab) => {
-    setActiveTab(tab);
-
-    if (tab === 'Home' || tab === 'My Requests') return;
-
-    if (tab === 'Notifications') {
-      fetchNotifications();
-      setShowNotificationsModal(true);
-      return;
-    }
-
-    if (tab === 'Profile') {
-      Alert.alert(
-        'My Profile',
-        `${currentUser?.fullName || 'User'}\nRole: ${currentUser?.role || 'requester'}\nBlood Type: ${currentUser?.bloodType || 'N/A'}\nPhone: ${currentUser?.phoneNumber || 'N/A'}`
-      );
-    }
-  };
+  const activeThreadMessages = activeChatPeer
+    ? dmThreads[activeChatPeer.id] || []
+    : [];
 
   return (
-    <View style={styles.container}>
-      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+    <View style={styles.screenWrapper}>
+      <StatusBar style="dark" />
 
-      <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={styles.header}>
-          <View style={styles.profileSection}>
-            <View style={styles.avatar}>
-              <Ionicons name="person" size={25} color="#C62828" />
-            </View>
-
-            <View>
-              <Text style={styles.greeting}>Welcome back,</Text>
-              <Text style={styles.userName}>{firstName}!</Text>
-            </View>
+      {/* Top Header: Shown ONLY on the Home landing page */}
+      {activeTab === 'Home' && (
+        <View style={styles.topHeader}>
+          <View style={styles.searchBox}>
+            <Ionicons name="search-outline" size={18} color="#777777" />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Search patient, blood type, hospital..."
+              placeholderTextColor="#999999"
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              returnKeyType="search"
+            />
+            {searchQuery.length > 0 && (
+              <TouchableOpacity onPress={() => setSearchQuery('')}>
+                <Ionicons name="close-circle" size={18} color="#999999" />
+              </TouchableOpacity>
+            )}
           </View>
 
-          <View style={styles.headerActions}>
-            <TouchableOpacity
-              style={styles.iconButton}
-              onPress={() => handleNavigation('Notifications')}
-            >
-              <Ionicons name="notifications-outline" size={23} color="#333333" />
-              {unreadCount > 0 && <View style={styles.notificationDot} />}
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.logoutButton} onPress={onLogout}>
-              <Ionicons name="log-out-outline" size={22} color="#C62828" />
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        <View style={styles.banner}>
-          <View style={styles.bannerTextContainer}>
-            <Text style={styles.bannerTitle}>Every request matters.</Text>
-            <Text style={styles.bannerSubtitle}>
-              Manage your blood requests and stay updated on donor responses.
-            </Text>
-          </View>
-          <Ionicons name="heart" size={43} color="#FFFFFF" />
-        </View>
-
-        <TouchableOpacity
-          style={styles.createButton}
-          activeOpacity={0.85}
-          onPress={() => setShowCreateModal(true)}
-        >
-          <Ionicons name="add-circle-outline" size={23} color="#FFFFFF" />
-          <Text style={styles.createButtonText}>Create Blood Request</Text>
-          <Ionicons name="arrow-forward" size={20} color="#FFFFFF" />
-        </TouchableOpacity>
-
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Request Overview</Text>
-        </View>
-
-        <View style={styles.statsContainer}>
-          <View style={styles.statCard}>
-            <Text style={styles.statNumber}>{formatCount(activeCount)}</Text>
-            <Text style={styles.statLabel}>Active</Text>
-            <View style={styles.activeIndicator} />
-          </View>
-
-          <View style={styles.statCard}>
-            <Text style={styles.statNumber}>{formatCount(fulfilledCount)}</Text>
-            <Text style={styles.statLabel}>Fulfilled</Text>
-            <View style={styles.fulfilledIndicator} />
-          </View>
-
-          <View style={styles.statCard}>
-            <Text style={styles.statNumber}>{formatCount(closedCount)}</Text>
-            <Text style={styles.statLabel}>Closed</Text>
-            <View style={styles.closedIndicator} />
-          </View>
-        </View>
-
-        <View style={styles.sectionHeader}>
-          <View>
-            <Text style={styles.sectionTitle}>My Blood Requests</Text>
-            <Text style={styles.sectionSubtitle}>
-              Monitor your submitted requests
-            </Text>
-          </View>
-
-          <TouchableOpacity onPress={fetchMyRequests}>
-            <Text style={styles.viewAll}>Refresh</Text>
-          </TouchableOpacity>
-        </View>
-
-        {loading ? (
-          <ActivityIndicator
-            size="large"
-            color="#C62828"
-            style={{ marginVertical: 20 }}
-          />
-        ) : requests.length === 0 ? (
-          <View style={styles.requestCard}>
-            <Text style={styles.detailText}>
-              You haven't submitted any blood requests yet.
-            </Text>
-          </View>
-        ) : (
-          requests.map((request) => (
-            <View key={request._id} style={styles.requestCard}>
-              <View style={styles.cardHeader}>
-                <View style={styles.bloodTypeBadge}>
-                  <Text style={styles.bloodTypeText}>{request.bloodType}</Text>
-                </View>
-
-                <View
-                  style={[
-                    styles.statusBadge,
-                    request.status === 'Active' && styles.activeBadge,
-                    request.status === 'Fulfilled' && styles.fulfilledBadge,
-                    request.status === 'Closed' && styles.closedBadge,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.statusText,
-                      request.status === 'Active' && styles.activeStatusText,
-                      request.status === 'Fulfilled' &&
-                        styles.fulfilledStatusText,
-                      request.status === 'Closed' && styles.closedStatusText,
-                    ]}
-                  >
-                    {request.status}
-                  </Text>
-                </View>
-              </View>
-
-              <Text style={styles.patientName}>{request.patientName}</Text>
-
-              <View style={styles.detailRow}>
-                <Ionicons name="business-outline" size={15} color="#777777" />
-                <Text style={styles.detailText}>{request.hospitalName}</Text>
-              </View>
-
-              <View style={styles.detailRow}>
-                <Ionicons name="water-outline" size={15} color="#C62828" />
-                <Text style={styles.detailText}>
-                  {request.unitsNeeded}{' '}
-                  {request.unitsNeeded === 1 ? 'unit' : 'units'} needed
+          <TouchableOpacity
+            style={styles.notifBtn}
+            activeOpacity={0.75}
+            onPress={() => handleNavigation('Notifications')}
+          >
+            <Ionicons name="notifications-outline" size={22} color="#C62828" />
+            {unreadNotifCount > 0 && (
+              <View style={styles.notifBadgeDot}>
+                <Text style={styles.notifBadgeCount}>
+                  {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
                 </Text>
               </View>
+            )}
+          </TouchableOpacity>
+        </View>
+      )}
 
-              {request.status === 'Active' && (
-                <View style={styles.actionRow}>
-                  <TouchableOpacity
-                    style={styles.fulfilledActionBtn}
-                    onPress={() => handleUpdateStatus(request._id, 'Fulfilled')}
-                  >
-                    <Text style={styles.fulfilledActionText}>Fulfill</Text>
-                  </TouchableOpacity>
+      <ScrollView
+        style={styles.scrollArea}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => fetchRequests(true, false)}
+            colors={['#C62828']}
+            tintColor="#C62828"
+          />
+        }
+      >
+        {activeTab === 'Profile' && (
+          <RequesterProfileTab
+            currentUser={currentUser}
+            currentUserName={currentUserName}
+            onLogout={onLogout}
+          />
+        )}
 
-                  <TouchableOpacity
-                    style={styles.closeActionBtn}
-                    onPress={() => handleUpdateStatus(request._id, 'Closed')}
-                  >
-                    <Text style={styles.closeActionText}>Close</Text>
-                  </TouchableOpacity>
+        {activeTab === 'Notifications' && (
+          <RequesterNotificationsTab
+            notifFilter={notifFilter}
+            onSelectNotifFilter={setNotifFilter}
+            filteredNotifications={filteredNotifications}
+            onSyncNow={() => fetchRequests(true, false)}
+            onMarkAllRead={() =>
+              setNotifications((prev) =>
+                prev.map((n) => ({ ...n, unread: false }))
+              )
+            }
+            onPressNotification={(notif) => {
+              setNotifications((prev) =>
+                prev.map((n) =>
+                  n.id === notif.id ? { ...n, unread: false } : n
+                )
+              );
+              if (notif.targetTab) {
+                handleNavigation(notif.targetTab);
+              }
+            }}
+          />
+        )}
 
-                  <TouchableOpacity
-                    style={styles.deleteActionBtn}
-                    onPress={() => handleDeleteRequest(request)}
-                  >
-                    <Text style={styles.deleteActionText}>Delete</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
+        {activeTab === 'My Requests' && (
+          <RequesterMyRequestsTab
+            stats={stats}
+            statusFilter={statusFilter}
+            onSelectStatusFilter={setStatusFilter}
+            filteredRequests={filteredRequests}
+            loading={loading}
+            searchQuery={searchQuery}
+            renderCardProps={getCardProps}
+          />
+        )}
 
-              <View style={styles.cardFooter}>
-                <View style={styles.urgencyContainer}>
-                  <Ionicons
-                    name="time-outline"
-                    size={14}
-                    color={
-                      request.urgency === 'Urgent' ||
-                      request.urgency === 'Critical'
-                        ? '#C62828'
-                        : '#777777'
-                    }
-                  />
-                  <Text
-                    style={[
-                      styles.urgencyText,
-                      (request.urgency === 'Urgent' ||
-                        request.urgency === 'Critical') &&
-                        styles.urgentText,
-                    ]}
-                  >
-                    {request.urgency}
-                  </Text>
-                </View>
-
-                <TouchableOpacity
-                  style={styles.detailsButton}
-                  activeOpacity={0.8}
-                  onPress={() =>
-                    Alert.alert(
-                      'Request Details',
-                      `${request.patientName}\nBlood Type: ${request.bloodType}\nUnits: ${request.unitsNeeded}\nHospital: ${request.hospitalName}\nLocation: ${request.location}\nStatus: ${request.status}`
-                    )
-                  }
-                >
-                  <Text style={styles.detailsButtonText}>View Details</Text>
-                  <Ionicons name="arrow-forward" size={15} color="#FFFFFF" />
-                </TouchableOpacity>
-              </View>
-            </View>
-          ))
+        {activeTab === 'Home' && (
+          <RequesterHomeTab
+            currentUserName={currentUserName}
+            stats={stats}
+            statusFilter={statusFilter}
+            onSelectStatusFilter={setStatusFilter}
+            filteredRequests={filteredRequests}
+            loading={loading}
+            searchQuery={searchQuery}
+            onCreateRequestPress={() => {
+              if (typeof onNavigate === 'function') {
+                onNavigate('RequestScreen');
+              }
+            }}
+            renderCardProps={getCardProps}
+          />
         )}
       </ScrollView>
 
-      <Modal
-        visible={showNotificationsModal}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setShowNotificationsModal(false)}
-      >
-        <View style={styles.modalWrapper}>
-          <Pressable
-            style={styles.modalBackdrop}
-            onPress={() => setShowNotificationsModal(false)}
-          />
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Notifications</Text>
-              <TouchableOpacity
-                onPress={() => setShowNotificationsModal(false)}
-              >
-                <Ionicons name="close" size={24} color="#333333" />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView showsVerticalScrollIndicator={false}>
-              {notifications.length === 0 ? (
-                <Text style={styles.detailText}>No notifications yet.</Text>
-              ) : (
-                notifications.map((notif) => (
-                  <TouchableOpacity
-                    key={notif._id}
-                    style={[
-                      styles.notifItem,
-                      !notif.isRead && styles.unreadNotifItem,
-                    ]}
-                    onPress={() => handleMarkNotificationRead(notif._id)}
-                  >
-                    <Text style={styles.notifTitle}>{notif.title}</Text>
-                    <Text style={styles.notifMessage}>{notif.message}</Text>
-                    <Text style={styles.notifMeta}>
-                      {notif.isRead ? 'Read' : 'Tap to mark as read'}
-                    </Text>
-                  </TouchableOpacity>
-                ))
-              )}
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
-
-      <Modal
-        visible={showCreateModal}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setShowCreateModal(false)}
-      >
-        <KeyboardAvoidingView
-          style={styles.modalWrapper}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        >
-          <Pressable
-            style={styles.modalBackdrop}
-            onPress={() => setShowCreateModal(false)}
-          />
-
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Create Blood Request</Text>
-              <TouchableOpacity onPress={() => setShowCreateModal(false)}>
-                <Ionicons name="close" size={24} color="#333333" />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-            >
-              <Text style={styles.fieldLabel}>Patient Name *</Text>
-              <TextInput
-                style={styles.fieldInput}
-                placeholder="Enter patient name"
-                placeholderTextColor="#999"
-                value={patientName}
-                onChangeText={setPatientName}
-              />
-
-              <Text style={styles.fieldLabel}>Required Blood Type *</Text>
-              <View style={styles.chipRow}>
-                {BLOOD_TYPES.map((type) => (
-                  <TouchableOpacity
-                    key={type}
-                    style={[
-                      styles.chip,
-                      bloodType === type && styles.selectedChip,
-                    ]}
-                    onPress={() => setBloodType(type)}
-                  >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        bloodType === type && styles.selectedChipText,
-                      ]}
-                    >
-                      {type}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-
-              <Text style={styles.fieldLabel}>Units Needed *</Text>
-              <TextInput
-                style={styles.fieldInput}
-                placeholder="e.g. 1, 2, 3"
-                placeholderTextColor="#999"
-                keyboardType="number-pad"
-                value={unitsNeeded}
-                onChangeText={setUnitsNeeded}
-              />
-
-              <Text style={styles.fieldLabel}>Urgency Level</Text>
-              <View style={styles.chipRow}>
-                {URGENCY_LEVELS.map((level) => (
-                  <TouchableOpacity
-                    key={level}
-                    style={[
-                      styles.chip,
-                      urgency === level && styles.selectedChip,
-                    ]}
-                    onPress={() => setUrgency(level)}
-                  >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        urgency === level && styles.selectedChipText,
-                      ]}
-                    >
-                      {level}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-
-              <Text style={styles.fieldLabel}>Hospital / Blood Center *</Text>
-              <TextInput
-                style={styles.fieldInput}
-                placeholder="e.g. Zamboanga City Medical Center"
-                placeholderTextColor="#999"
-                value={hospitalName}
-                onChangeText={setHospitalName}
-              />
-
-              <Text style={styles.fieldLabel}>Location *</Text>
-              <TextInput
-                style={styles.fieldInput}
-                placeholder="Enter city or area"
-                placeholderTextColor="#999"
-                value={location}
-                onChangeText={setLocation}
-              />
-
-              <Text style={styles.fieldLabel}>Contact Number *</Text>
-              <TextInput
-                style={styles.fieldInput}
-                placeholder="Enter contact number"
-                placeholderTextColor="#999"
-                keyboardType="phone-pad"
-                value={contactNumber}
-                onChangeText={setContactNumber}
-              />
-
-              <Text style={styles.fieldLabel}>Additional Notes (Optional)</Text>
-              <TextInput
-                style={[styles.fieldInput, styles.notesInput]}
-                placeholder="Ward, room, or extra instructions..."
-                placeholderTextColor="#999"
-                multiline
-                value={notes}
-                onChangeText={setNotes}
-              />
-
-              <TouchableOpacity
-                style={[styles.submitButton, submitting && { opacity: 0.7 }]}
-                disabled={submitting}
-                onPress={handleCreateRequest}
-              >
-                <Text style={styles.submitButtonText}>
-                  {submitting ? 'Publishing...' : 'Publish Request'}
-                </Text>
-              </TouchableOpacity>
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+      <UserProfileAndChatModals
+        menuRequest={menuRequest}
+        actionLoading={actionLoading}
+        onCloseMenu={() => setMenuRequest(null)}
+        onEditRequest={handleEditRequest}
+        onUpdateStatus={handleUpdateStatus}
+        onDeleteRequest={handleDeleteRequest}
+        profileModalUser={profileModalUser}
+        profileModalPostContext={profileModalPostContext}
+        onCloseProfile={() => setProfileModalUser(null)}
+        onOpenDirectMessage={handleOpenDirectMessage}
+        activeChatPeer={activeChatPeer}
+        activeChatPostContext={activeChatPostContext}
+        activeThreadMessages={activeThreadMessages}
+        dmInput={dmInput}
+        sendingDm={sendingDm}
+        onChangeDmInput={setDmInput}
+        onSendDirectMessage={handleSendDirectMessage}
+        onCloseChat={() => setActiveChatPeer(null)}
+      />
 
       <View style={styles.bottomNav}>
-        {navigation.map((item) => {
+        {navItems.map((item) => {
           const isActive = activeTab === item.name;
-
           return (
             <TouchableOpacity
               key={item.name}
@@ -688,18 +730,19 @@ export default function RequesterDashboard({
               activeOpacity={0.7}
               onPress={() => handleNavigation(item.name)}
             >
-              <Ionicons
-                name={isActive ? item.activeIcon : item.icon}
-                size={23}
-                color={isActive ? '#C62828' : '#888888'}
-              />
-
-              <Text
-                style={[styles.navText, isActive && styles.activeNavText]}
-              >
+              <View style={styles.navIconWrap}>
+                <Ionicons
+                  name={isActive ? item.activeIcon : item.icon}
+                  size={23}
+                  color={isActive ? '#C62828' : '#888888'}
+                />
+                {item.name === 'Notifications' && unreadNotifCount > 0 && (
+                  <View style={styles.navDotBadge} />
+                )}
+              </View>
+              <Text style={[styles.navText, isActive && styles.activeNavText]}>
                 {item.name}
               </Text>
-
               {isActive && <View style={styles.navIndicator} />}
             </TouchableOpacity>
           );
@@ -710,445 +753,68 @@ export default function RequesterDashboard({
 }
 
 const styles = StyleSheet.create({
-  container: {
+  screenWrapper: {
     flex: 1,
     backgroundColor: '#F7F8FA',
   },
-  scrollView: {
+  topHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEEEEE',
+  },
+  searchBox: {
     flex: 1,
-  },
-  content: {
-    paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 85,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 22,
-  },
-  profileSection: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  avatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#FCE4E4',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  greeting: {
-    fontSize: 12,
-    color: '#777777',
-  },
-  userName: {
-    fontSize: 19,
-    fontWeight: 'bold',
-    color: '#222222',
-    marginTop: 2,
-  },
-  headerActions: {
+    height: 42,
+    backgroundColor: '#F3F4F6',
+    borderRadius: 10,
+    paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  iconButton: {
+  searchInput: {
+    flex: 1,
+    fontSize: 13,
+    color: '#222222',
+  },
+  notifBtn: {
     width: 42,
     height: 42,
-    borderRadius: 21,
-    backgroundColor: '#FFFFFF',
-    justifyContent: 'center',
+    borderRadius: 10,
+    backgroundColor: '#FCE4E4',
     alignItems: 'center',
+    justifyContent: 'center',
     position: 'relative',
   },
-  notificationDot: {
+  notifBadgeDot: {
     position: 'absolute',
-    top: 9,
-    right: 10,
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: '#E53935',
-  },
-  logoutButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: '#FCE4E4',
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#C62828',
+    alignItems: 'center',
     justifyContent: 'center',
-    alignItems: 'center',
+    paddingHorizontal: 4,
   },
-  banner: {
-    backgroundColor: '#B71C1C',
-    borderRadius: 17,
-    padding: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 17,
-  },
-  bannerTextContainer: {
-    flex: 1,
-    paddingRight: 12,
-  },
-  bannerTitle: {
+  notifBadgeCount: {
     color: '#FFFFFF',
-    fontSize: 18,
+    fontSize: 10,
     fontWeight: 'bold',
-    marginBottom: 7,
   },
-  bannerSubtitle: {
-    color: '#FFECEC',
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  createButton: {
-    backgroundColor: '#C62828',
-    borderRadius: 12,
-    paddingVertical: 16,
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 25,
-    elevation: 3,
-  },
-  createButtonText: {
+  scrollArea: {
     flex: 1,
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: 'bold',
-    marginLeft: 10,
   },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 13,
-    marginTop: 4,
-  },
-  sectionTitle: {
-    fontSize: 17,
-    fontWeight: 'bold',
-    color: '#222222',
-  },
-  sectionSubtitle: {
-    fontSize: 11,
-    color: '#888888',
-    marginTop: 3,
-  },
-  viewAll: {
-    color: '#C62828',
-    fontSize: 12,
-    fontWeight: 'bold',
-  },
-  statsContainer: {
-    flexDirection: 'row',
-    gap: 10,
-    marginBottom: 25,
-  },
-  statCard: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-    paddingVertical: 14,
-    paddingHorizontal: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#EEEEEE',
-  },
-  statNumber: {
-    fontSize: 21,
-    fontWeight: 'bold',
-    color: '#222222',
-  },
-  statLabel: {
-    fontSize: 11,
-    color: '#777777',
-    marginTop: 4,
-  },
-  activeIndicator: {
-    height: 3,
-    backgroundColor: '#E53935',
-    borderRadius: 3,
-    marginTop: 10,
-  },
-  fulfilledIndicator: {
-    height: 3,
-    backgroundColor: '#43A047',
-    borderRadius: 3,
-    marginTop: 10,
-  },
-  closedIndicator: {
-    height: 3,
-    backgroundColor: '#9E9E9E',
-    borderRadius: 3,
-    marginTop: 10,
-  },
-  requestCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
+  scrollContent: {
     padding: 16,
-    marginBottom: 13,
-    borderWidth: 1,
-    borderColor: '#EEEEEE',
-    elevation: 1,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  bloodTypeBadge: {
-    backgroundColor: '#FCE4E4',
-    paddingHorizontal: 13,
-    paddingVertical: 7,
-    borderRadius: 8,
-  },
-  bloodTypeText: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: '#C62828',
-  },
-  statusBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 20,
-  },
-  activeBadge: {
-    backgroundColor: '#FCE4E4',
-  },
-  fulfilledBadge: {
-    backgroundColor: '#E8F5E9',
-  },
-  closedBadge: {
-    backgroundColor: '#EEEEEE',
-  },
-  statusText: {
-    fontSize: 10,
-    fontWeight: 'bold',
-  },
-  activeStatusText: {
-    color: '#C62828',
-  },
-  fulfilledStatusText: {
-    color: '#2E7D32',
-  },
-  closedStatusText: {
-    color: '#666666',
-  },
-  patientName: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: '#222222',
-    marginBottom: 10,
-  },
-  detailRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 7,
-  },
-  detailText: {
-    fontSize: 12,
-    color: '#777777',
-    marginLeft: 8,
-    flex: 1,
-  },
-  actionRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 8,
-    marginBottom: 4,
-  },
-  fulfilledActionBtn: {
-    flex: 1,
-    backgroundColor: '#E8F5E9',
-    paddingVertical: 8,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  fulfilledActionText: {
-    color: '#2E7D32',
-    fontSize: 11,
-    fontWeight: 'bold',
-  },
-  closeActionBtn: {
-    flex: 1,
-    backgroundColor: '#F3F4F6',
-    paddingVertical: 8,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  closeActionText: {
-    color: '#444444',
-    fontSize: 11,
-    fontWeight: 'bold',
-  },
-  deleteActionBtn: {
-    flex: 1,
-    backgroundColor: '#FCE4E4',
-    paddingVertical: 8,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  deleteActionText: {
-    color: '#C62828',
-    fontSize: 11,
-    fontWeight: 'bold',
-  },
-  cardFooter: {
-    borderTopWidth: 1,
-    borderTopColor: '#F0F0F0',
-    marginTop: 10,
-    paddingTop: 12,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  urgencyContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-  },
-  urgencyText: {
-    fontSize: 11,
-    color: '#777777',
-    marginLeft: 5,
-  },
-  urgentText: {
-    color: '#C62828',
-    fontWeight: 'bold',
-  },
-  detailsButton: {
-    backgroundColor: '#C62828',
-    borderRadius: 8,
-    paddingVertical: 9,
-    paddingHorizontal: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-  },
-  detailsButtonText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: 'bold',
-  },
-  notifItem: {
-    padding: 13,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#EEEEEE',
-    backgroundColor: '#FFFFFF',
-    marginBottom: 10,
-  },
-  unreadNotifItem: {
-    borderColor: '#C62828',
-    backgroundColor: '#FFF8F8',
-  },
-  notifTitle: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: '#222222',
-  },
-  notifMessage: {
-    fontSize: 12,
-    color: '#555555',
-    marginTop: 4,
-  },
-  notifMeta: {
-    fontSize: 10,
-    color: '#C62828',
-    marginTop: 6,
-    fontWeight: '600',
-  },
-  modalWrapper: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
-  modalBackdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
-  },
-  modalCard: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 20,
-    maxHeight: '88%',
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#222222',
-  },
-  fieldLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#333333',
-    marginBottom: 6,
-  },
-  fieldInput: {
-    borderWidth: 1,
-    borderColor: '#DDDDDD',
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    fontSize: 14,
-    color: '#222222',
-    marginBottom: 14,
-  },
-  notesInput: {
-    height: 75,
-    textAlignVertical: 'top',
-  },
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 14,
-  },
-  chip: {
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#DDDDDD',
-    backgroundColor: '#FFFFFF',
-  },
-  selectedChip: {
-    borderColor: '#C62828',
-    backgroundColor: '#FCE4E4',
-  },
-  chipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#444444',
-  },
-  selectedChipText: {
-    color: '#C62828',
-  },
-  submitButton: {
-    backgroundColor: '#C62828',
-    borderRadius: 10,
-    paddingVertical: 15,
-    alignItems: 'center',
-    marginTop: 4,
-    marginBottom: 12,
-  },
-  submitButtonText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: 'bold',
+    paddingBottom: 90,
   },
   bottomNav: {
     height: 68,
@@ -1166,6 +832,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
+  },
+  navIconWrap: {
+    position: 'relative',
+  },
+  navDotBadge: {
+    position: 'absolute',
+    top: -2,
+    right: -4,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#C62828',
   },
   navText: {
     fontSize: 10,
