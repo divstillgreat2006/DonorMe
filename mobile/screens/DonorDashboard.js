@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   StyleSheet,
   Text,
@@ -15,19 +15,29 @@ import {
   Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import DonorProfile from '../components/DonorProfile';
+import AppointmentScreen from '../components/AppointmentScreen';
 
 const FALLBACK_API_URL = 'http://192.168.68.111:5000/api/v1';
+const BLOOD_TYPES = ['All', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 
 export default function DonorDashboard({
   currentUser,
   onLogout,
+  onUserUpdate,
+  token = '',
   apiUrl = FALLBACK_API_URL,
 }) {
   const [activeTab, setActiveTab] = useState('Home');
+  const [profileUser, setProfileUser] = useState(currentUser || null);
   const [requests, setRequests] = useState([]);
   const [appointments, setAppointments] = useState([]);
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
+
+  // Blood type search & filter states (for Requests tab)
+  const [bloodSearch, setBloodSearch] = useState('');
+  const [selectedBloodFilter, setSelectedBloodFilter] = useState('All');
 
   const [showNotificationsModal, setShowNotificationsModal] = useState(false);
   const [selectedRequest, setSelectedRequest] = useState(null);
@@ -37,7 +47,28 @@ export default function DonorDashboard({
   const [responseNotes, setResponseNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const firstName = currentUser?.fullName?.split(' ')[0] || 'Donor';
+  useEffect(() => {
+    setProfileUser(currentUser || null);
+  }, [currentUser]);
+
+  const activeUser = profileUser || currentUser;
+  const activeUserId = activeUser?.id || activeUser?._id;
+  const firstName = activeUser?.fullName?.split(' ')[0] || 'Donor';
+
+  const handleUserProfileUpdate = (updatedUser) => {
+    setProfileUser(updatedUser);
+    if (onUserUpdate) {
+      onUserUpdate(updatedUser);
+    }
+  };
+
+  const buildHeaders = () => {
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    return headers;
+  };
 
   const fetchActiveRequests = async () => {
     try {
@@ -55,10 +86,10 @@ export default function DonorDashboard({
   };
 
   const fetchMyAppointments = async () => {
-    if (!currentUser?.id) return;
+    if (!activeUserId) return;
     try {
       const response = await fetch(
-        `${apiUrl}/appointments?userId=${currentUser.id}`
+        `${apiUrl}/appointments?userId=${activeUserId}`
       );
       const data = await response.json();
       if (response.ok && Array.isArray(data.appointments)) {
@@ -70,10 +101,10 @@ export default function DonorDashboard({
   };
 
   const fetchNotifications = async () => {
-    if (!currentUser?.id) return;
+    if (!activeUserId) return;
     try {
       const response = await fetch(
-        `${apiUrl}/notifications?recipientId=${currentUser.id}`
+        `${apiUrl}/notifications?recipientId=${activeUserId}`
       );
       const data = await response.json();
       if (response.ok && Array.isArray(data.notifications)) {
@@ -88,7 +119,34 @@ export default function DonorDashboard({
     fetchActiveRequests();
     fetchMyAppointments();
     fetchNotifications();
-  }, [currentUser?.id]);
+  }, [activeUserId]);
+
+  const filteredRequests = useMemo(() => {
+    const query = bloodSearch.trim().toLowerCase();
+
+    return requests.filter((req) => {
+      const reqBlood = String(req?.bloodType || '').toLowerCase();
+
+      const matchesChip =
+        selectedBloodFilter === 'All' ||
+        reqBlood === selectedBloodFilter.toLowerCase();
+
+      const matchesSearch =
+        !query ||
+        reqBlood.includes(query) ||
+        String(req?.patientName || '')
+          .toLowerCase()
+          .includes(query) ||
+        String(req?.hospitalName || '')
+          .toLowerCase()
+          .includes(query) ||
+        String(req?.location || '')
+          .toLowerCase()
+          .includes(query);
+
+      return matchesChip && matchesSearch;
+    });
+  }, [requests, bloodSearch, selectedBloodFilter]);
 
   const handleRespondToRequest = async () => {
     if (!selectedRequest) return;
@@ -101,11 +159,11 @@ export default function DonorDashboard({
       setSubmitting(true);
       const response = await fetch(`${apiUrl}/appointments/respond`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: buildHeaders(),
         body: JSON.stringify({
           bloodRequestId: selectedRequest._id,
-          donorId: currentUser?.id,
-          donorName: currentUser?.fullName || 'A compatible donor',
+          donorId: activeUserId,
+          donorName: activeUser?.fullName || 'A compatible donor',
           appointmentDate: appointmentDate.trim(),
           notes: responseNotes.trim(),
         }),
@@ -150,10 +208,7 @@ export default function DonorDashboard({
   };
 
   const compatibleCount = requests.filter(
-    (r) => r.bloodType === currentUser?.bloodType
-  ).length;
-  const completedCount = appointments.filter(
-    (a) => a.status === 'Completed'
+    (r) => r.bloodType === activeUser?.bloodType
   ).length;
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
@@ -176,241 +231,258 @@ export default function DonorDashboard({
 
     if (tab === 'Appointments') {
       fetchMyAppointments();
-      return;
     }
+  };
 
-    if (tab === 'Profile') {
-      Alert.alert(
-        'Donor Profile',
-        `${currentUser?.fullName || 'Donor'}\nBlood Type: ${currentUser?.bloodType || 'N/A'}\nPhone: ${currentUser?.phoneNumber || 'N/A'}\nCompleted Donations: ${completedCount}`
+  const renderRequestCards = (list) => {
+    if (loading) {
+      return (
+        <ActivityIndicator
+          size="large"
+          color="#C62828"
+          style={{ marginVertical: 20 }}
+        />
       );
     }
+
+    if (list.length === 0) {
+      return (
+        <View style={styles.requestCard}>
+          <Text style={styles.detailText}>
+            No matching active blood requests found.
+          </Text>
+        </View>
+      );
+    }
+
+    return list.map((request) => (
+      <View key={request._id} style={styles.requestCard}>
+        <View style={styles.cardHeader}>
+          <View style={styles.bloodTypeBadge}>
+            <Text style={styles.bloodTypeText}>{request.bloodType}</Text>
+          </View>
+
+          <View style={styles.statusBadge}>
+            <Text style={styles.statusText}>{request.urgency}</Text>
+          </View>
+        </View>
+
+        <Text style={styles.patientName}>{request.patientName}</Text>
+
+        <View style={styles.detailRow}>
+          <Ionicons name="business-outline" size={15} color="#777777" />
+          <Text style={styles.detailText}>
+            {request.hospitalName} ({request.location})
+          </Text>
+        </View>
+
+        <View style={styles.detailRow}>
+          <Ionicons name="water-outline" size={15} color="#C62828" />
+          <Text style={styles.detailText}>
+            {request.unitsNeeded}{' '}
+            {request.unitsNeeded === 1 ? 'unit' : 'units'} needed
+          </Text>
+        </View>
+
+        <View style={styles.cardFooter}>
+          <Text style={styles.contactText}>
+            Contact: {request.contactNumber}
+          </Text>
+
+          <TouchableOpacity
+            style={styles.detailsButton}
+            onPress={() => setSelectedRequest(request)}
+          >
+            <Text style={styles.detailsButtonText}>Donate Now</Text>
+            <Ionicons name="heart" size={14} color="#FFFFFF" />
+          </TouchableOpacity>
+        </View>
+      </View>
+    ));
   };
 
   return (
     <View style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
 
-      <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Header */}
-        <View style={styles.header}>
-          <View style={styles.profileSection}>
-            <View style={styles.avatar}>
-              <Ionicons name="person" size={25} color="#C62828" />
-            </View>
-            <View>
-              <Text style={styles.greeting}>Welcome back,</Text>
-              <Text style={styles.userName}>{firstName}!</Text>
-            </View>
-          </View>
-
-          <View style={styles.headerActions}>
-            <TouchableOpacity
-              style={styles.iconButton}
-              onPress={() => {
-                fetchNotifications();
-                setShowNotificationsModal(true);
-              }}
-            >
-              <Ionicons name="notifications-outline" size={23} color="#333333" />
-              {unreadCount > 0 && <View style={styles.notificationDot} />}
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.logoutButton} onPress={onLogout}>
-              <Ionicons name="log-out-outline" size={22} color="#C62828" />
-            </TouchableOpacity>
-          </View>
+      {activeTab === 'Appointments' ? (
+        <View style={styles.screenTabContainer}>
+          <AppointmentScreen
+            apiUrl={apiUrl}
+            token={token}
+            currentUser={activeUser}
+            appointments={appointments}
+            onRefresh={fetchMyAppointments}
+          />
         </View>
-
-        {/* Banner */}
-        <View style={styles.banner}>
-          <View style={styles.bannerTextContainer}>
-            <Text style={styles.bannerTitle}>Be a hero today.</Text>
-            <Text style={styles.bannerSubtitle}>
-              Your blood type ({currentUser?.bloodType || 'All'}) can help save
-              patients in need.
-            </Text>
-          </View>
-          <Ionicons name="water" size={43} color="#FFFFFF" />
-        </View>
-
-        {/* Stats */}
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Donor Overview</Text>
-        </View>
-
-        <View style={styles.statsContainer}>
-          <View style={styles.statCard}>
-            <Text style={styles.statNumber}>
-              {formatCount(requests.length)}
-            </Text>
-            <Text style={styles.statLabel}>Active Needs</Text>
-            <View style={styles.activeIndicator} />
-          </View>
-
-          <View style={styles.statCard}>
-            <Text style={styles.statNumber}>
-              {formatCount(compatibleCount)}
-            </Text>
-            <Text style={styles.statLabel}>Matching Type</Text>
-            <View style={styles.matchIndicator} />
-          </View>
-
-          <View style={styles.statCard}>
-            <Text style={styles.statNumber}>
-              {formatCount(appointments.length)}
-            </Text>
-            <Text style={styles.statLabel}>Appointments</Text>
-            <View style={styles.fulfilledIndicator} />
-          </View>
-        </View>
-
-        {activeTab === 'Appointments' ? (
-          <>
-            <View style={styles.sectionHeader}>
-              <View>
-                <Text style={styles.sectionTitle}>My Appointments</Text>
-                <Text style={styles.sectionSubtitle}>
-                  Scheduled blood donation visits
-                </Text>
+      ) : (
+        <ScrollView
+          style={styles.scrollView}
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Header */}
+          <View style={styles.header}>
+            <View style={styles.profileSection}>
+              <View style={styles.avatar}>
+                <Ionicons name="person" size={25} color="#C62828" />
               </View>
-              <TouchableOpacity onPress={fetchMyAppointments}>
-                <Text style={styles.viewAll}>Refresh</Text>
+              <View>
+                <Text style={styles.greeting}>Welcome back,</Text>
+                <Text style={styles.userName}>{firstName}!</Text>
+              </View>
+            </View>
+
+            <View style={styles.headerActions}>
+              <TouchableOpacity
+                style={styles.iconButton}
+                onPress={() => {
+                  fetchNotifications();
+                  setShowNotificationsModal(true);
+                }}
+              >
+                <Ionicons
+                  name="notifications-outline"
+                  size={23}
+                  color="#333333"
+                />
+                {unreadCount > 0 && <View style={styles.notificationDot} />}
               </TouchableOpacity>
             </View>
+          </View>
 
-            {appointments.length === 0 ? (
-              <View style={styles.requestCard}>
-                <Text style={styles.detailText}>
-                  No scheduled appointments yet.
-                </Text>
-              </View>
-            ) : (
-              appointments.map((appt) => (
-                <View key={appt._id} style={styles.requestCard}>
-                  <View style={styles.cardHeader}>
-                    <View style={styles.bloodTypeBadge}>
-                      <Text style={styles.bloodTypeText}>
-                        {appt.bloodRequest?.bloodType || 'Blood'}
-                      </Text>
-                    </View>
-                    <View style={styles.statusBadge}>
-                      <Text style={styles.statusText}>{appt.status}</Text>
-                    </View>
-                  </View>
-
-                  <Text style={styles.patientName}>
-                    {appt.bloodRequest?.patientName || 'Donation Appointment'}
+          {activeTab === 'Profile' ? (
+            <DonorProfile
+              apiUrl={apiUrl}
+              token={token}
+              user={activeUser}
+              onUserUpdate={handleUserProfileUpdate}
+              onLogout={onLogout}
+            />
+          ) : activeTab === 'Requests' ? (
+            <>
+              <View style={styles.sectionHeader}>
+                <View>
+                  <Text style={styles.sectionTitle}>Blood Requests</Text>
+                  <Text style={styles.sectionSubtitle}>
+                    Search by blood type to view active requests
                   </Text>
-
-                  <View style={styles.detailRow}>
-                    <Ionicons
-                      name="location-outline"
-                      size={15}
-                      color="#777777"
-                    />
-                    <Text style={styles.detailText}>{appt.location}</Text>
-                  </View>
-
-                  <View style={styles.detailRow}>
-                    <Ionicons
-                      name="calendar-outline"
-                      size={15}
-                      color="#C62828"
-                    />
-                    <Text style={styles.detailText}>
-                      {new Date(appt.appointmentDate).toDateString()}
-                    </Text>
-                  </View>
                 </View>
-              ))
-            )}
-          </>
-        ) : (
-          <>
-            <View style={styles.sectionHeader}>
-              <View>
-                <Text style={styles.sectionTitle}>Active Blood Requests</Text>
-                <Text style={styles.sectionSubtitle}>
-                  Respond to patients needing blood
-                </Text>
+                <TouchableOpacity onPress={fetchActiveRequests}>
+                  <Text style={styles.viewAll}>Refresh</Text>
+                </TouchableOpacity>
               </View>
-              <TouchableOpacity onPress={fetchActiveRequests}>
-                <Text style={styles.viewAll}>Refresh</Text>
-              </TouchableOpacity>
-            </View>
 
-            {loading ? (
-              <ActivityIndicator
-                size="large"
-                color="#C62828"
-                style={{ marginVertical: 20 }}
-              />
-            ) : requests.length === 0 ? (
-              <View style={styles.requestCard}>
-                <Text style={styles.detailText}>
-                  No active blood requests right now.
-                </Text>
+              <View style={styles.searchBox}>
+                <Ionicons name="search-outline" size={18} color="#888888" />
+                <TextInput
+                  style={styles.searchInput}
+                  placeholder="Search blood type (e.g. O+, A+, B-, AB+)..."
+                  placeholderTextColor="#999999"
+                  autoCapitalize="characters"
+                  value={bloodSearch}
+                  onChangeText={setBloodSearch}
+                />
+                {bloodSearch.length > 0 && (
+                  <TouchableOpacity onPress={() => setBloodSearch('')}>
+                    <Ionicons name="close-circle" size={18} color="#999999" />
+                  </TouchableOpacity>
+                )}
               </View>
-            ) : (
-              requests.map((request) => (
-                <View key={request._id} style={styles.requestCard}>
-                  <View style={styles.cardHeader}>
-                    <View style={styles.bloodTypeBadge}>
-                      <Text style={styles.bloodTypeText}>
-                        {request.bloodType}
-                      </Text>
-                    </View>
 
-                    <View style={styles.statusBadge}>
-                      <Text style={styles.statusText}>{request.urgency}</Text>
-                    </View>
-                  </View>
-
-                  <Text style={styles.patientName}>{request.patientName}</Text>
-
-                  <View style={styles.detailRow}>
-                    <Ionicons
-                      name="business-outline"
-                      size={15}
-                      color="#777777"
-                    />
-                    <Text style={styles.detailText}>
-                      {request.hospitalName} ({request.location})
-                    </Text>
-                  </View>
-
-                  <View style={styles.detailRow}>
-                    <Ionicons name="water-outline" size={15} color="#C62828" />
-                    <Text style={styles.detailText}>
-                      {request.unitsNeeded}{' '}
-                      {request.unitsNeeded === 1 ? 'unit' : 'units'} needed
-                    </Text>
-                  </View>
-
-                  <View style={styles.cardFooter}>
-                    <Text style={styles.contactText}>
-                      Contact: {request.contactNumber}
-                    </Text>
-
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chipsRow}
+              >
+                {BLOOD_TYPES.map((type) => {
+                  const active = selectedBloodFilter === type;
+                  return (
                     <TouchableOpacity
-                      style={styles.detailsButton}
-                      onPress={() => setSelectedRequest(request)}
+                      key={type}
+                      style={[
+                        styles.bloodChip,
+                        active && styles.activeBloodChip,
+                      ]}
+                      onPress={() => setSelectedBloodFilter(type)}
                     >
-                      <Text style={styles.detailsButtonText}>Donate Now</Text>
-                      <Ionicons name="heart" size={14} color="#FFFFFF" />
+                      <Text
+                        style={[
+                          styles.bloodChipText,
+                          active && styles.activeBloodChipText,
+                        ]}
+                      >
+                        {type}
+                      </Text>
                     </TouchableOpacity>
-                  </View>
+                  );
+                })}
+              </ScrollView>
+
+              {renderRequestCards(filteredRequests)}
+            </>
+          ) : (
+            <>
+              {/* Banner */}
+              <View style={styles.banner}>
+                <View style={styles.bannerTextContainer}>
+                  <Text style={styles.bannerTitle}>Be a hero today.</Text>
+                  <Text style={styles.bannerSubtitle}>
+                    Your blood type ({activeUser?.bloodType || 'All'}) can help
+                    save patients in need.
+                  </Text>
                 </View>
-              ))
-            )}
-          </>
-        )}
-      </ScrollView>
+                <Ionicons name="water" size={43} color="#FFFFFF" />
+              </View>
+
+              {/* Stats */}
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>Donor Overview</Text>
+              </View>
+
+              <View style={styles.statsContainer}>
+                <View style={styles.statCard}>
+                  <Text style={styles.statNumber}>
+                    {formatCount(requests.length)}
+                  </Text>
+                  <Text style={styles.statLabel}>Active Needs</Text>
+                  <View style={styles.activeIndicator} />
+                </View>
+
+                <View style={styles.statCard}>
+                  <Text style={styles.statNumber}>
+                    {formatCount(compatibleCount)}
+                  </Text>
+                  <Text style={styles.statLabel}>Matching Type</Text>
+                  <View style={styles.matchIndicator} />
+                </View>
+
+                <View style={styles.statCard}>
+                  <Text style={styles.statNumber}>
+                    {formatCount(appointments.length)}
+                  </Text>
+                  <Text style={styles.statLabel}>Appointments</Text>
+                  <View style={styles.fulfilledIndicator} />
+                </View>
+              </View>
+
+              <View style={styles.sectionHeader}>
+                <View>
+                  <Text style={styles.sectionTitle}>Active Blood Requests</Text>
+                  <Text style={styles.sectionSubtitle}>
+                    Respond to patients needing blood
+                  </Text>
+                </View>
+                <TouchableOpacity onPress={fetchActiveRequests}>
+                  <Text style={styles.viewAll}>Refresh</Text>
+                </TouchableOpacity>
+              </View>
+
+              {renderRequestCards(requests)}
+            </>
+          )}
+        </ScrollView>
+      )}
 
       {/* Respond / Schedule Modal */}
       <Modal
@@ -555,6 +627,10 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#F7F8FA',
   },
+  screenTabContainer: {
+    flex: 1,
+    paddingBottom: 12,
+  },
   scrollView: {
     flex: 1,
   },
@@ -615,13 +691,46 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     backgroundColor: '#E53935',
   },
-  logoutButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: '#FCE4E4',
-    justifyContent: 'center',
+  searchBox: {
+    flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 46,
+    marginBottom: 10,
+    gap: 8,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 13,
+    color: '#222222',
+  },
+  chipsRow: {
+    gap: 8,
+    paddingBottom: 12,
+  },
+  bloodChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+  },
+  activeBloodChip: {
+    backgroundColor: '#C62828',
+    borderColor: '#C62828',
+  },
+  bloodChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#444444',
+  },
+  activeBloodChipText: {
+    color: '#FFFFFF',
   },
   banner: {
     backgroundColor: '#B71C1C',
@@ -773,6 +882,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
   contactText: {
     fontSize: 11,
