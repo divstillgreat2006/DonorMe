@@ -51,6 +51,8 @@ export default function AuthScreen({
   const [showRolePicker, setShowRolePicker] = useState(false);
   const [registrationError, setRegistrationError] = useState('');
 
+  const isAdminRole = role === 'admin';
+
   const accountRoles = adminUnlocked
     ? [
         { value: 'donor', label: 'Blood Donor' },
@@ -76,6 +78,16 @@ export default function AuthScreen({
       setRole('donor');
     }
   }, [adminUnlocked, role]);
+
+  useEffect(() => {
+    if (isAdminRole) {
+      setFullName('');
+      setPhoneNumber('');
+      setBloodType('');
+      setShowBloodTypePicker(false);
+    }
+    setRegistrationError('');
+  }, [isAdminRole]);
 
   const openForgotPasswordModal = () => {
     setResetEmail(email.trim());
@@ -184,7 +196,12 @@ export default function AuthScreen({
   };
 
   const handleRegistration = async () => {
-    if (
+    if (isAdminRole) {
+      if (!email.trim() || !password) {
+        setRegistrationError('Please enter your email and password.');
+        return;
+      }
+    } else if (
       !fullName.trim() ||
       !email.trim() ||
       !phoneNumber.trim() ||
@@ -204,19 +221,27 @@ export default function AuthScreen({
     setAuthLoading(true);
 
     try {
+      const payload = isAdminRole
+        ? {
+            email: email.trim().toLowerCase(),
+            password,
+            role: 'admin',
+          }
+        : {
+            fullName: fullName.trim(),
+            email: email.trim().toLowerCase(),
+            phoneNumber: phoneNumber.trim(),
+            password,
+            bloodType,
+            role,
+          };
+
       const response = await fetch(`${apiUrl}/auth/register`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          fullName: fullName.trim(),
-          email: email.trim().toLowerCase(),
-          phoneNumber: phoneNumber.trim(),
-          password,
-          bloodType,
-          role,
-        }),
+        body: JSON.stringify(payload),
       });
 
       const data = await response.json();
@@ -281,14 +306,18 @@ export default function AuthScreen({
             <Text style={styles.heading}>Create Account</Text>
             <Text style={styles.subtitle}>Join DonorMe and help save lives</Text>
 
-            <Text style={styles.label}>Full Name</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Enter your full name"
-              placeholderTextColor="#999"
-              value={fullName}
-              onChangeText={setFullName}
-            />
+            {!isAdminRole && (
+              <>
+                <Text style={styles.label}>Full Name</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Enter your full name"
+                  placeholderTextColor="#999"
+                  value={fullName}
+                  onChangeText={setFullName}
+                />
+              </>
+            )}
 
             <Text style={styles.label}>Email Address</Text>
             <TextInput
@@ -301,82 +330,88 @@ export default function AuthScreen({
               onChangeText={setEmail}
             />
 
-            <Text style={styles.label}>Phone Number</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Enter your phone number"
-              placeholderTextColor="#999"
-              keyboardType="phone-pad"
-              value={phoneNumber}
-              onChangeText={setPhoneNumber}
-            />
+            {!isAdminRole && (
+              <>
+                <Text style={styles.label}>Phone Number</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Enter your phone number"
+                  placeholderTextColor="#999"
+                  keyboardType="phone-pad"
+                  value={phoneNumber}
+                  onChangeText={setPhoneNumber}
+                />
+              </>
+            )}
 
             <View style={styles.selectionRow}>
-              <View style={styles.selectionColumn}>
-                <Text style={styles.label}>Blood Type</Text>
+              {!isAdminRole && (
+                <View style={styles.selectionColumn}>
+                  <Text style={styles.label}>Blood Type</Text>
 
-                <Pressable
-                  style={styles.dropdownButton}
-                  onPress={() => setShowBloodTypePicker(true)}
-                >
-                  <Text style={styles.dropdownValue}>
-                    {bloodType || 'Select type'}
-                  </Text>
-                  <Text style={styles.dropdownArrowText}>▾</Text>
-                </Pressable>
-
-                <Modal
-                  visible={showBloodTypePicker}
-                  transparent
-                  animationType="fade"
-                  onRequestClose={() => setShowBloodTypePicker(false)}
-                >
                   <Pressable
-                    style={styles.modalOverlay}
-                    onPress={() => setShowBloodTypePicker(false)}
+                    style={styles.dropdownButton}
+                    onPress={() => setShowBloodTypePicker(true)}
                   >
-                    <View style={styles.modalBackdrop} />
-                    <Pressable
-                      style={styles.dropdownMenu}
-                      onPress={(event) => event.stopPropagation()}
-                    >
-                      <Text style={styles.dropdownTitle}>
-                        Select Blood Type
-                      </Text>
-
-                      <ScrollView
-                        style={styles.dropdownOptionsList}
-                        showsVerticalScrollIndicator={true}
-                      >
-                        {BLOOD_TYPES.map((type) => (
-                          <Pressable
-                            key={type}
-                            style={[
-                              styles.dropdownOption,
-                              bloodType === type &&
-                                styles.selectedDropdownOption,
-                            ]}
-                            onPress={() => {
-                              setBloodType(type);
-                              setShowBloodTypePicker(false);
-                            }}
-                          >
-                            <Text
-                              style={[
-                                styles.dropdownOptionText,
-                                bloodType === type &&
-                                  styles.selectedDropdownOptionText,
-                              ]}
-                            >
-                              {type}
-                            </Text>
-                          </Pressable>
-                        ))}
-                      </ScrollView>
-                    </Pressable>
+                    <Text style={styles.dropdownValue}>
+                      {bloodType || 'Select type'}
+                    </Text>
+                    <Text style={styles.dropdownArrowText}>▾</Text>
                   </Pressable>
-                </Modal>
-              </View>
+
+                  <Modal
+                    visible={showBloodTypePicker}
+                    transparent
+                    animationType="fade"
+                    onRequestClose={() => setShowBloodTypePicker(false)}
+                  >
+                    <Pressable
+                      style={styles.modalOverlay}
+                      onPress={() => setShowBloodTypePicker(false)}
+                    >
+                      <View style={styles.modalBackdrop} />
+                      <Pressable
+                        style={styles.dropdownMenu}
+                        onPress={(event) => event.stopPropagation()}
+                      >
+                        <Text style={styles.dropdownTitle}>
+                          Select Blood Type
+                        </Text>
+
+                        <ScrollView
+                          style={styles.dropdownOptionsList}
+                          showsVerticalScrollIndicator={true}
+                        >
+                          {BLOOD_TYPES.map((type) => (
+                            <Pressable
+                              key={type}
+                              style={[
+                                styles.dropdownOption,
+                                bloodType === type &&
+                                  styles.selectedDropdownOption,
+                              ]}
+                              onPress={() => {
+                                setBloodType(type);
+                                setShowBloodTypePicker(false);
+                              }}
+                            >
+                              <Text
+                                style={[
+                                  styles.dropdownOptionText,
+                                  bloodType === type &&
+                                    styles.selectedDropdownOptionText,
+                                ]}
+                              >
+                                {type}
+                              </Text>
+                            </Pressable>
+                          ))}
+                        </ScrollView>
+                      </Pressable>
+                    </Pressable>
+                  </Modal>
+                </View>
+              )}
 
               <View style={styles.selectionColumn}>
                 <Text style={styles.label}>Account Type</Text>

@@ -7,6 +7,7 @@ const {
   AdminAccount,
   getModelByRole
 } = require("../models/User");
+const { cascadeDeleteUserAccount } = require("../utils/cascadeDeleteUser");
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || "donorme_secret_key_2026";
@@ -25,7 +26,17 @@ router.post("/register", async (req, res) => {
       role = "donor"
     } = req.body;
 
-    if (!fullName || !email || !phoneNumber || !password || !bloodType) {
+    const normalizedRole = String(role || "donor").toLowerCase();
+    const isAdminSignup = normalizedRole === "admin";
+
+    if (isAdminSignup) {
+      if (!email || !password) {
+        return res.status(400).json({
+          success: false,
+          message: "Please enter your email and password."
+        });
+      }
+    } else if (!fullName || !email || !phoneNumber || !password || !bloodType) {
       return res.status(400).json({
         success: false,
         message: "Please complete all registration fields."
@@ -40,7 +51,6 @@ router.post("/register", async (req, res) => {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
-    const normalizedRole = role.toLowerCase();
 
     // I-check kung registered na ang email sa kahit aling collection
     const [existingDonor, existingRequester, existingAdmin] = await Promise.all([
@@ -60,14 +70,25 @@ router.post("/register", async (req, res) => {
     const hashedPassword = await bcrypt.hash(password, salt);
 
     const AccountModel = getModelByRole(normalizedRole);
-    const newAccount = await AccountModel.create({
-      fullName: fullName.trim(),
-      email: normalizedEmail,
-      phoneNumber: phoneNumber.trim(),
-      password: hashedPassword,
-      bloodType,
-      role: normalizedRole
-    });
+    const createPayload = isAdminSignup
+      ? {
+          fullName: (fullName && fullName.trim()) || "Admin",
+          email: normalizedEmail,
+          phoneNumber: (phoneNumber && phoneNumber.trim()) || "",
+          password: hashedPassword,
+          bloodType: null,
+          role: "admin"
+        }
+      : {
+          fullName: fullName.trim(),
+          email: normalizedEmail,
+          phoneNumber: phoneNumber.trim(),
+          password: hashedPassword,
+          bloodType,
+          role: normalizedRole
+        };
+
+    const newAccount = await AccountModel.create(createPayload);
 
     const token = jwt.sign(
       { id: newAccount._id, role: newAccount.role, email: newAccount.email },
@@ -204,6 +225,64 @@ router.post("/forgot-password", async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Server error while resetting password."
+    });
+  }
+});
+
+// GET /api/v1/auth/users - List all registered accounts for Admin & search sync
+router.get("/users", async (req, res) => {
+  try {
+    const [donors, requesters, admins] = await Promise.all([
+      DonorAccount.find({}, "-password").lean(),
+      RequesterAccount.find({}, "-password").lean(),
+      AdminAccount.find({}, "-password").lean(),
+    ]);
+
+    const users = [
+      ...donors.map((u) => ({ ...u, id: u._id, role: "donor" })),
+      ...requesters.map((u) => ({ ...u, id: u._id, role: "requester" })),
+      ...admins.map((u) => ({ ...u, id: u._id, role: "admin" })),
+    ];
+
+    return res.status(200).json({
+      success: true,
+      count: users.length,
+      users,
+    });
+  } catch (error) {
+    console.error("Fetch users error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to load registered users.",
+    });
+  }
+});
+
+// DELETE /api/v1/auth/users/:id - Permanently remove user account & linked app records
+router.delete("/users/:id", async (req, res) => {
+  try {
+    const email = req.query.email || req.body?.email || "";
+    const result = await cascadeDeleteUserAccount({
+      id: req.params.id,
+      email,
+    });
+
+    if (!result.deleted) {
+      return res.status(404).json({
+        success: false,
+        message: "User account not found.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "User account and associated app records permanently removed.",
+    });
+  } catch (error) {
+    console.error("Delete user error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to remove user account.",
     });
   }
 });

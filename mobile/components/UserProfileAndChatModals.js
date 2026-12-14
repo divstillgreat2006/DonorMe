@@ -14,6 +14,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 
 export default function UserProfileAndChatModals({
+  currentUserId = '',
   menuRequest,
   actionLoading = false,
   onCloseMenu,
@@ -24,6 +25,7 @@ export default function UserProfileAndChatModals({
   profileModalPostContext,
   onCloseProfile,
   onOpenDirectMessage,
+  onOpenPeerProfileFromChat,
   activeChatPeer,
   activeChatPostContext,
   activeThreadMessages = [],
@@ -33,6 +35,11 @@ export default function UserProfileAndChatModals({
   onSendDirectMessage,
   onCloseChat,
 }) {
+  const isViewingOwnProfile =
+    Boolean(currentUserId) &&
+    Boolean(profileModalUser?.id) &&
+    String(currentUserId) === String(profileModalUser.id);
+
   return (
     <>
       {/* Three-Dot Post Action Sheet Modal */}
@@ -64,7 +71,7 @@ export default function UserProfileAndChatModals({
                 <TouchableOpacity
                   style={styles.menuActionRow}
                   disabled={actionLoading}
-                  onPress={() => onEditRequest(menuRequest)}
+                  onPress={() => onEditRequest?.(menuRequest)}
                 >
                   <Ionicons name="create-outline" size={20} color="#222222" />
                   <Text style={styles.menuActionText}>Edit Post Details</Text>
@@ -73,7 +80,7 @@ export default function UserProfileAndChatModals({
                 <TouchableOpacity
                   style={styles.menuActionRow}
                   disabled={actionLoading}
-                  onPress={() => onUpdateStatus(menuRequest, 'Active')}
+                  onPress={() => onUpdateStatus?.(menuRequest, 'Active')}
                 >
                   <Ionicons
                     name="checkmark-circle-outline"
@@ -88,7 +95,7 @@ export default function UserProfileAndChatModals({
                 <TouchableOpacity
                   style={styles.menuActionRow}
                   disabled={actionLoading}
-                  onPress={() => onUpdateStatus(menuRequest, 'Pending')}
+                  onPress={() => onUpdateStatus?.(menuRequest, 'Pending')}
                 >
                   <Ionicons name="time-outline" size={20} color="#EF6C00" />
                   <Text style={[styles.menuActionText, { color: '#EF6C00' }]}>
@@ -99,7 +106,7 @@ export default function UserProfileAndChatModals({
                 <TouchableOpacity
                   style={styles.menuActionRow}
                   disabled={actionLoading}
-                  onPress={() => onUpdateStatus(menuRequest, 'Fulfilled')}
+                  onPress={() => onUpdateStatus?.(menuRequest, 'Fulfilled')}
                 >
                   <Ionicons name="ribbon-outline" size={20} color="#1565C0" />
                   <Text style={[styles.menuActionText, { color: '#1565C0' }]}>
@@ -110,7 +117,7 @@ export default function UserProfileAndChatModals({
                 <TouchableOpacity
                   style={styles.menuActionRow}
                   disabled={actionLoading}
-                  onPress={() => onUpdateStatus(menuRequest, 'Cancelled')}
+                  onPress={() => onUpdateStatus?.(menuRequest, 'Cancelled')}
                 >
                   <Ionicons
                     name="close-circle-outline"
@@ -125,7 +132,7 @@ export default function UserProfileAndChatModals({
                 <TouchableOpacity
                   style={[styles.menuActionRow, styles.menuDeleteRow]}
                   disabled={actionLoading}
-                  onPress={() => onDeleteRequest(menuRequest)}
+                  onPress={() => onDeleteRequest?.(menuRequest)}
                 >
                   <Ionicons name="trash-outline" size={20} color="#C62828" />
                   <Text
@@ -143,7 +150,7 @@ export default function UserProfileAndChatModals({
         </Pressable>
       </Modal>
 
-      {/* Clickable User Profile Modal */}
+      {/* Universal Read-Only User Profile Modal (All Roles) */}
       <Modal
         visible={!!profileModalUser}
         transparent
@@ -159,13 +166,15 @@ export default function UserProfileAndChatModals({
                     <View style={styles.userModalAvatar}>
                       <Ionicons name="person" size={24} color="#C62828" />
                     </View>
-                    <View>
+                    <View style={{ flex: 1 }}>
                       <Text style={styles.modalTitle}>
                         {profileModalUser.fullName}
                       </Text>
-                      <Text style={styles.modalSubtitle}>
-                        {profileModalUser.role}
-                      </Text>
+                      <View style={styles.profileRoleBadge}>
+                        <Text style={styles.profileRoleBadgeText}>
+                          {profileModalUser.role || 'Community Member'}
+                        </Text>
+                      </View>
                     </View>
                   </View>
                   <TouchableOpacity onPress={onCloseProfile}>
@@ -175,40 +184,46 @@ export default function UserProfileAndChatModals({
 
                 <View style={styles.userModalRow}>
                   <Text style={styles.userModalLabel}>Blood Type</Text>
-                  <Text style={styles.userModalValue}>
-                    {profileModalUser.bloodType}
+                  <Text style={styles.userModalBloodValue}>
+                    {profileModalUser.bloodType || 'Not specified'}
                   </Text>
                 </View>
 
                 <View style={styles.userModalRow}>
                   <Text style={styles.userModalLabel}>Contact Number</Text>
                   <Text style={styles.userModalValue}>
-                    {profileModalUser.phoneNumber}
+                    {profileModalUser.phoneNumber || 'Not provided'}
                   </Text>
                 </View>
 
                 <View style={styles.userModalRow}>
                   <Text style={styles.userModalLabel}>Email</Text>
                   <Text style={styles.userModalValue}>
-                    {profileModalUser.email}
+                    {profileModalUser.email || 'Not provided'}
                   </Text>
                 </View>
 
-                <TouchableOpacity
-                  style={styles.dmPrimaryBtn}
-                  onPress={() =>
-                    onOpenDirectMessage(profileModalUser, profileModalPostContext)
-                  }
-                >
-                  <Ionicons
-                    name="chatbubble-ellipses"
-                    size={18}
-                    color="#FFFFFF"
-                  />
-                  <Text style={styles.dmPrimaryBtnText}>
-                    Direct Message {profileModalUser.fullName}
-                  </Text>
-                </TouchableOpacity>
+                {!isViewingOwnProfile &&
+                  typeof onOpenDirectMessage === 'function' && (
+                    <TouchableOpacity
+                      style={styles.dmPrimaryBtn}
+                      onPress={() =>
+                        onOpenDirectMessage(
+                          profileModalUser,
+                          profileModalPostContext
+                        )
+                      }
+                    >
+                      <Ionicons
+                        name="chatbubble-ellipses"
+                        size={18}
+                        color="#FFFFFF"
+                      />
+                      <Text style={styles.dmPrimaryBtnText}>
+                        Direct Message {profileModalUser.fullName}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
 
                 <TouchableOpacity
                   style={styles.closeProfileBtn}
@@ -237,21 +252,32 @@ export default function UserProfileAndChatModals({
             {activeChatPeer && (
               <>
                 <View style={styles.chatHeader}>
-                  <View style={styles.chatHeaderLeft}>
+                  <TouchableOpacity
+                    style={styles.chatHeaderLeft}
+                    activeOpacity={0.75}
+                    onPress={() => {
+                      if (typeof onOpenPeerProfileFromChat === 'function') {
+                        onOpenPeerProfileFromChat(
+                          activeChatPeer,
+                          activeChatPostContext
+                        );
+                      }
+                    }}
+                  >
                     <View style={styles.chatAvatar}>
                       <Ionicons name="person" size={20} color="#C62828" />
                     </View>
-                    <View>
+                    <View style={{ flex: 1 }}>
                       <Text style={styles.chatPeerName}>
                         {activeChatPeer.fullName}
                       </Text>
                       <Text style={styles.chatPeerSub}>
                         {activeChatPostContext
                           ? `Post: ${activeChatPostContext.patientName} (${activeChatPostContext.bloodType})`
-                          : activeChatPeer.role}
+                          : `${activeChatPeer.role || 'Member'} • Tap to view profile`}
                       </Text>
                     </View>
-                  </View>
+                  </TouchableOpacity>
 
                   <TouchableOpacity
                     onPress={onCloseChat}
@@ -369,6 +395,20 @@ const styles = StyleSheet.create({
     color: '#666666',
     marginTop: 2,
   },
+  profileRoleBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#FCE4E4',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    marginTop: 4,
+  },
+  profileRoleBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#C62828',
+    textTransform: 'capitalize',
+  },
   menuActionRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -415,6 +455,11 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: '#1E293B',
+  },
+  userModalBloodValue: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#C62828',
   },
   dmPrimaryBtn: {
     marginTop: 14,

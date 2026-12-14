@@ -20,6 +20,8 @@ export default function RequesterHomeTab({
   filteredRequests,
   loading,
   searchQuery,
+  refreshing = false,
+  onRefreshRequests,
   onCreateRequestPress,
   renderCardProps,
 }) {
@@ -92,10 +94,31 @@ export default function RequesterHomeTab({
 
       <View style={styles.sectionHeaderRow}>
         <Text style={styles.sectionTitle}>Recent Blood Requests</Text>
-        <Text style={styles.countText}>
-          {filteredRequests.length}{' '}
-          {filteredRequests.length === 1 ? 'result' : 'results'}
-        </Text>
+
+        <View style={styles.sectionRightGroup}>
+          <Text style={styles.countText}>
+            {filteredRequests.length}{' '}
+            {filteredRequests.length === 1 ? 'result' : 'results'}
+          </Text>
+
+          {typeof onRefreshRequests === 'function' && (
+            <TouchableOpacity
+              style={styles.refreshBtn}
+              activeOpacity={0.75}
+              disabled={refreshing}
+              onPress={onRefreshRequests}
+            >
+              <Ionicons
+                name={refreshing ? 'sync' : 'refresh-outline'}
+                size={15}
+                color="#C62828"
+              />
+              <Text style={styles.refreshBtnText}>
+                {refreshing ? 'Syncing...' : 'Refresh'}
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
       </View>
 
       {loading ? (
@@ -221,9 +244,28 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: '#222222',
   },
+  sectionRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
   countText: {
     fontSize: 12,
     color: '#777777',
+  },
+  refreshBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FCE4E4',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  refreshBtnText: {
+    color: '#C62828',
+    fontSize: 11,
+    fontWeight: 'bold',
   },
   emptyCard: {
     backgroundColor: '#FFFFFF',

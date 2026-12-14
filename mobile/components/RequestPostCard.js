@@ -51,6 +51,8 @@ export default function RequestPostCard({
   isCommentOpen = false,
   draftValue = '',
   postingComment = false,
+  showMenuButton = true,
+  onDonatePress,
   onToggleComments,
   onChangeCommentDraft,
   onSubmitComment,
@@ -60,10 +62,11 @@ export default function RequestPostCard({
   onOpenPostMenu,
 }) {
   const badge = getStatusBadgeStyle(item.status);
+  const topUserName = item.patientName || author?.fullName || 'User';
 
   return (
     <View style={styles.itemCard}>
-      {/* Top Row: Clickable User Profile + Three-Dots Action Button */}
+      {/* Top Row: User Name Above + Profile */}
       <View style={styles.cardHeaderRow}>
         <TouchableOpacity
           style={styles.authorTouchable}
@@ -74,24 +77,44 @@ export default function RequestPostCard({
             <Ionicons name="person" size={15} color="#C62828" />
           </View>
           <View style={styles.authorInfo}>
-            <Text style={styles.authorName}>{author.fullName}</Text>
-            <Text style={styles.authorSub}>Tap profile to view or DM</Text>
+            <View style={styles.authorNameRow}>
+              <Text style={styles.authorName} numberOfLines={1}>
+                {topUserName}
+              </Text>
+              <View style={styles.rolePill}>
+                <Text style={styles.rolePillText}>
+                  {author?.role || 'Member'}
+                </Text>
+              </View>
+            </View>
           </View>
         </TouchableOpacity>
 
-        <TouchableOpacity
-          style={styles.threeDotsBtn}
-          activeOpacity={0.7}
-          onPress={() => onOpenPostMenu(item)}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          <Ionicons name="ellipsis-vertical" size={18} color="#555555" />
-        </TouchableOpacity>
+        <View style={styles.headerRightActions}>
+          <TouchableOpacity
+            style={styles.viewProfileChip}
+            activeOpacity={0.75}
+            onPress={() => onOpenPostAuthorProfile(item)}
+          >
+            <Ionicons name="person-circle-outline" size={14} color="#C62828" />
+            <Text style={styles.viewProfileChipText}>Profile</Text>
+          </TouchableOpacity>
+
+          {showMenuButton && typeof onOpenPostMenu === 'function' && (
+            <TouchableOpacity
+              style={styles.threeDotsBtn}
+              activeOpacity={0.7}
+              onPress={() => onOpenPostMenu(item)}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Ionicons name="ellipsis-vertical" size={18} color="#555555" />
+            </TouchableOpacity>
+          )}
+        </View>
       </View>
 
-      {/* Patient & Status Header */}
+      {/* Status Row (Name removed from under profile) */}
       <View style={styles.patientRow}>
-        <Text style={styles.itemTitle}>{item.patientName || 'Blood Request'}</Text>
         <View style={[styles.statusBadge, badge.container]}>
           <View style={[styles.statusDot, badge.dot]} />
           <Text style={[styles.statusTagText, badge.text]}>{badge.label}</Text>
@@ -154,7 +177,7 @@ export default function RequestPostCard({
         ) : null}
       </View>
 
-      {/* Post Action Bar: Comments Toggle + Quick DM */}
+      {/* Post Action Bar: Comments Toggle + Quick DM + Optional Donate Now */}
       <View style={styles.postActionBar}>
         <TouchableOpacity
           style={styles.postActionBtn}
@@ -173,12 +196,15 @@ export default function RequestPostCard({
         <TouchableOpacity
           style={styles.postActionBtn}
           onPress={() =>
-            onOpenDirectMessage(author, {
-              postId: reqId,
-              patientName: item.patientName || 'Blood Request',
-              bloodType: item.bloodType || 'O+',
-              hospitalName: item.hospitalName || 'Hospital',
-            })
+            onOpenDirectMessage(
+              { ...author, fullName: topUserName },
+              {
+                postId: reqId,
+                patientName: topUserName,
+                bloodType: item.bloodType || 'O+',
+                hospitalName: item.hospitalName || 'Hospital',
+              }
+            )
           }
         >
           <Ionicons name="paper-plane-outline" size={16} color="#1565C0" />
@@ -186,6 +212,16 @@ export default function RequestPostCard({
             Message
           </Text>
         </TouchableOpacity>
+
+        {typeof onDonatePress === 'function' && (
+          <TouchableOpacity
+            style={styles.donateActionBtn}
+            onPress={() => onDonatePress(item)}
+          >
+            <Ionicons name="heart" size={15} color="#FFFFFF" />
+            <Text style={styles.donateActionText}>Donate</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       {/* Real-Time Comment Section */}
@@ -209,10 +245,14 @@ export default function RequestPostCard({
                 <View key={cmt.id} style={styles.commentBubble}>
                   <View style={styles.commentTopLine}>
                     <TouchableOpacity
+                      style={styles.commentAuthorTouchable}
                       onPress={() => onOpenCommenterProfile(cmt, item)}
                     >
                       <Text style={styles.commentAuthorLink}>
                         {cmt.authorName}
+                      </Text>
+                      <Text style={styles.commentViewProfileTag}>
+                        • View Profile
                       </Text>
                     </TouchableOpacity>
                     <Text style={styles.commentTime}>{cmt.time}</Text>
@@ -267,6 +307,7 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     borderBottomWidth: 1,
     borderBottomColor: '#F3F4F6',
+    gap: 8,
   },
   authorTouchable: {
     flexDirection: 'row',
@@ -275,9 +316,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   authorAvatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: '#FCE4E4',
     alignItems: 'center',
     justifyContent: 'center',
@@ -285,15 +326,49 @@ const styles = StyleSheet.create({
   authorInfo: {
     flex: 1,
   },
+  authorNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   authorName: {
     fontSize: 13,
     fontWeight: '700',
     color: '#1E293B',
+    flexShrink: 1,
   },
-  authorSub: {
+  rolePill: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  rolePillText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#475569',
+    textTransform: 'capitalize',
+  },
+  headerRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  viewProfileChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#FFF5F5',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  viewProfileChipText: {
     fontSize: 11,
+    fontWeight: '700',
     color: '#C62828',
-    fontWeight: '500',
   },
   threeDotsBtn: {
     width: 32,
@@ -305,16 +380,9 @@ const styles = StyleSheet.create({
   },
   patientRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-end',
     alignItems: 'center',
-    gap: 8,
     marginBottom: 10,
-  },
-  itemTitle: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#111827',
-    flex: 1,
   },
   detailsContainer: {
     backgroundColor: '#F9FAFB',
@@ -383,7 +451,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 7,
+    paddingVertical: 8,
     borderRadius: 8,
     backgroundColor: '#F9FAFB',
   },
@@ -391,6 +459,21 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: '#C62828',
+  },
+  donateActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    backgroundColor: '#C62828',
+  },
+  donateActionText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   commentSectionBox: {
     marginTop: 10,
@@ -451,11 +534,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 6,
+  },
+  commentAuthorTouchable: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexShrink: 1,
   },
   commentAuthorLink: {
     fontSize: 12,
     fontWeight: '700',
     color: '#C62828',
+  },
+  commentViewProfileTag: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#64748B',
   },
   commentTime: {
     fontSize: 10,

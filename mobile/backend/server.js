@@ -15,26 +15,41 @@ app.use(cors());
 app.use(express.json());
 
 // Helper para ligtas na i-mount ang mga route files habang binubuo pa
-function mountRoute(routePath, modulePath) {
-  try {
-    const router = require(modulePath);
-    app.use(routePath, router);
-  } catch (err) {
-    if (err.code === "MODULE_NOT_FOUND") {
-      console.warn(`[Route skipped] ${modulePath} not found yet (${routePath})`);
-    } else {
-      throw err;
+function mountRoute(routePath, candidatePaths) {
+  const paths = Array.isArray(candidatePaths) ? candidatePaths : [candidatePaths];
+
+  for (const modulePath of paths) {
+    try {
+      const router = require(modulePath);
+      app.use(routePath, router);
+      return;
+    } catch (err) {
+      if (err.code === "MODULE_NOT_FOUND") {
+        // Check if it was the route file itself or a nested dependency
+        const missingTarget = err.message || "";
+        const isCurrentCandidateMissing =
+          missingTarget.includes(modulePath.replace("./", "")) ||
+          missingTarget.includes(modulePath.split("/").pop());
+        if (!isCurrentCandidateMissing) {
+          throw err;
+        }
+      } else {
+        throw err;
+      }
     }
   }
+
+  console.warn(`[Route skipped] ${paths.join(" or ")} not found yet (${routePath})`);
 }
 
 // API v1 Routes (base sa Section 3.2 API Endpoints Matrix)
 mountRoute("/api/v1/auth", "./routes/authRoutes");
 mountRoute("/api/v1/users", "./routes/userRoutes");
 mountRoute("/api/v1/requests", "./routes/requestRoutes");
-mountRoute("/api/v1/appointments", "./routes/appointmentRoutes");
-mountRoute("/api/v1/notifications", "./routes/notificationRoutes");
+mountRoute("/api/v1/appointments", ["./routes/appointmentRoutes", "./routes/appointmentsRoutes"]);
+mountRoute("/api/v1/notifications", ["./routes/notificationRoutes", "./routes/notificationsRoutes"]);
 mountRoute("/api/v1/admin", "./routes/adminRoutes");
+mountRoute("/api/v1/messages", "./routes/messageRoutes");
 
 // Health check
 app.get("/api/v1/health", (req, res) => {

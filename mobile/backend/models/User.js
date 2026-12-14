@@ -4,7 +4,12 @@ const userSchema = new mongoose.Schema(
   {
     fullName: {
       type: String,
-      required: true,
+      required: function () {
+        return this.role !== "admin";
+      },
+      default: function () {
+        return this.role === "admin" ? "Admin" : "";
+      },
       trim: true
     },
 
@@ -29,13 +34,18 @@ const userSchema = new mongoose.Schema(
 
     bloodType: {
       type: String,
-      enum: ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"],
+      enum: ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-", null],
       default: null
     },
 
     phoneNumber: {
       type: String,
-      required: true,
+      required: function () {
+        return this.role !== "admin";
+      },
+      default: function () {
+        return this.role === "admin" ? "" : "";
+      },
       trim: true
     },
 

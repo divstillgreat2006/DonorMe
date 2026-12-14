@@ -1,16 +1,16 @@
 import { useState } from 'react';
-import { StyleSheet, View, TouchableOpacity, Text, Platform } from 'react-native';
-import { StatusBar } from 'expo-status-bar';
+import { Platform } from 'react-native';
 import LandingScreen from './screens/LandingScreen';
 import AuthScreen from './screens/AuthScreen';
 import DonorDashboard from './screens/DonorDashboard';
 import RequesterDashboard from './screens/RequesterDashboard';
+import AdminDashboard from './screens/AdminDashboard';
 import RequestScreen from './screens/RequestScreen';
 
 const API_URL =
   Platform.OS === 'web'
     ? 'http://localhost:5000/api/v1'
-    : 'http://192.168.68.111:5000/api/v1';
+    : 'http://192.168.68.109:5000/api/v1';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
@@ -109,14 +109,12 @@ export default function App() {
     }
 
     return (
-      <View style={styles.adminPlaceholder}>
-        <StatusBar style="dark" />
-        <Text style={styles.adminTitle}>Administrator Dashboard</Text>
-        <Text style={styles.adminSubtitle}>Administrator view coming soon.</Text>
-        <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
-          <Text style={styles.logoutBtnText}>Logout</Text>
-        </TouchableOpacity>
-      </View>
+      <AdminDashboard
+        currentUser={currentUser}
+        authToken={authToken}
+        apiUrl={API_URL}
+        onLogout={handleLogout}
+      />
     );
   }
 
@@ -141,35 +139,3 @@ export default function App() {
     />
   );
 }
-
-const styles = StyleSheet.create({
-  adminPlaceholder: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 28,
-    gap: 14,
-  },
-  adminTitle: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#222222',
-  },
-  adminSubtitle: {
-    fontSize: 14,
-    color: '#666666',
-  },
-  logoutBtn: {
-    backgroundColor: '#C62828',
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 10,
-    marginTop: 8,
-  },
-  logoutBtnText: {
-    color: '#FFFFFF',
-    fontWeight: 'bold',
-    fontSize: 15,
-  },
-});

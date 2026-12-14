@@ -74,9 +74,6 @@ export default function RequestScreen({
   const isEditing = !!editingRequest;
   const [selectedTab, setSelectedTab] = useState(activeTab);
 
-  const [patientName, setPatientName] = useState(
-    editingRequest?.patientName || ''
-  );
   const [bloodType, setBloodType] = useState(
     editingRequest?.bloodType || 'O+'
   );
@@ -112,7 +109,6 @@ export default function RequestScreen({
 
   useEffect(() => {
     if (editingRequest) {
-      setPatientName(editingRequest.patientName || '');
       setBloodType(editingRequest.bloodType || 'O+');
       setUnitsNeeded(
         editingRequest.unitsNeeded ? String(editingRequest.unitsNeeded) : '1'
@@ -127,7 +123,6 @@ export default function RequestScreen({
       setErrorMsg('');
       setStatusMsg('');
     } else {
-      setPatientName('');
       setBloodType('O+');
       setUnitsNeeded('1');
       setLocation('');
@@ -300,13 +295,12 @@ export default function RequestScreen({
 
     const parsedUnits = parseInt(unitsNeeded, 10);
     if (
-      !patientName.trim() ||
       !location.trim() ||
       !hospitalName.trim() ||
       !contactNumber.trim()
     ) {
       setErrorMsg(
-        'Please complete Patient Name, City / Barangay, Hospital / Health Center, and Contact Number.'
+        'Please complete City / Barangay, Hospital / Health Center, and Contact Number.'
       );
       return;
     }
@@ -316,9 +310,15 @@ export default function RequestScreen({
       return;
     }
 
+    const resolvedPatientName = (
+      editingRequest?.patientName ||
+      currentUser?.fullName ||
+      'Blood Requester'
+    ).trim();
+
     const payload = {
       requester: currentUser?.id || currentUser?._id,
-      patientName: patientName.trim(),
+      patientName: resolvedPatientName,
       bloodType,
       unitsNeeded: parsedUnits,
       location: location.trim(),
@@ -451,15 +451,6 @@ export default function RequestScreen({
 
         <View style={styles.card}>
           <Text style={styles.cardHeading}>Blood Request Details</Text>
-
-          <Text style={styles.label}>Patient Name</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Enter patient name"
-            placeholderTextColor="#999"
-            value={patientName}
-            onChangeText={setPatientName}
-          />
 
           <Text style={styles.label}>Blood Type</Text>
           <View style={styles.chipRow}>

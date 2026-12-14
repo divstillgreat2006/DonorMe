@@ -1,5 +1,18 @@
 const mongoose = require("mongoose");
 
+const commentSchema = new mongoose.Schema(
+  {
+    authorId: { type: String, required: true },
+    authorName: { type: String, required: true },
+    authorRole: { type: String, default: "Member" },
+    bloodType: { type: String, default: "Not specified" },
+    phoneNumber: { type: String, default: "Not provided" },
+    email: { type: String, default: "Not provided" },
+    text: { type: String, required: true, trim: true },
+  },
+  { timestamps: true }
+);
+
 const bloodRequestSchema = new mongoose.Schema(
   {
     requester: {
@@ -44,13 +57,17 @@ const bloodRequestSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ["Active", "Fulfilled", "Closed"],
+      enum: ["Active", "Pending", "Fulfilled", "Cancelled", "Closed"],
       default: "Active",
     },
     notes: {
       type: String,
       default: "",
       trim: true,
+    },
+    comments: {
+      type: [commentSchema],
+      default: [],
     },
   },
   {
