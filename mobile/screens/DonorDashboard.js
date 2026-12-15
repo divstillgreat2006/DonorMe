@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { WebView } from 'react-native-webview';
 import {
   StyleSheet,
   Text,
@@ -339,6 +340,20 @@ function DonorLiveGeoMap({ donorLoc, requesterLoc, adminLoc, fallbackCoords }) {
       </View>
     );
   }
+  if (Platform.OS !== 'web') {
+    return (
+      <View style={styles.realMapContainer}>
+        <WebView
+          originWhitelist={['*']}
+          javaScriptEnabled
+          domStorageEnabled
+          source={{ html: mapHtml }}
+          style={{ width: '100%', height: 210, borderRadius: 10 }}
+        />
+      </View>
+    );
+  }
+
 
   if (RNMaps && RNMaps.MapView) {
     const MapViewComp = RNMaps.MapView;
