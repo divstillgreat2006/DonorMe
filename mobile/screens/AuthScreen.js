@@ -149,7 +149,7 @@ export default function AuthScreen({
       }, 1200);
     } catch (error) {
       setResetError(
-        'Cannot connect to server. Make sure node server.js is running on port 5000.'
+        'No internet connection. Please connect to Wi-Fi or mobile data and try again.'
       );
     } finally {
       setResetLoading(false);
@@ -188,7 +188,7 @@ export default function AuthScreen({
       onAuthSuccess(data.user, data.token || '');
     } catch (error) {
       setLoginError(
-        'Cannot connect to server. Make sure node server.js is running on port 5000.'
+        'No internet connection. Please connect to Wi-Fi or mobile data and try again.'
       );
     } finally {
       setAuthLoading(false);
@@ -266,7 +266,7 @@ export default function AuthScreen({
       );
     } catch (error) {
       setRegistrationError(
-        'Cannot connect to server. Make sure node server.js is running on port 5000.'
+        'No internet connection. Please connect to Wi-Fi or mobile data and try again.'
       );
     } finally {
       setAuthLoading(false);
