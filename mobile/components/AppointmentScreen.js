@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-const FALLBACK_API_URL = 'http://192.168.68.111:5000/api/v1';
+const FALLBACK_API_URL = 'https://donorme-api.onrender.com/api/v1';
 const APPOINTMENT_STATUS_FILTERS = [
   'All',
   'Pending',

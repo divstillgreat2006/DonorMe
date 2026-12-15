@@ -444,7 +444,7 @@ function LiveGeoMap({ donorLoc, requesterLoc, adminLoc, fallbackCoords }) {
 export default function AdminDashboard({
   currentUser,
   authToken = '',
-  apiUrl = 'http://localhost:5000/api/v1',
+  apiUrl = 'https://donorme-api.onrender.com/api/v1',
   onLogout,
 }) {
   const [activeTab, setActiveTab] = useState('Overview');

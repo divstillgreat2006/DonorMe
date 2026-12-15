@@ -9,8 +9,8 @@ import RequestScreen from './screens/RequestScreen';
 
 const API_URL =
   Platform.OS === 'web'
-    ? 'http://localhost:5000/api/v1'
-    : 'http://192.168.68.109:5000/api/v1';
+    ? 'https://donorme-api.onrender.com/api/v1'
+    : 'https://donorme-api.onrender.com/api/v1';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState(null);

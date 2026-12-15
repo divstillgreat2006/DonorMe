@@ -402,7 +402,7 @@ function RequesterLiveGeoMap({
 export default function RequesterDashboard({
   currentUser,
   authToken = '',
-  apiUrl = 'http://localhost:5000/api/v1',
+  apiUrl = 'https://donorme-api.onrender.com/api/v1',
   activeScreen = 'Home',
   updatedRequest = null,
   onNavigate,

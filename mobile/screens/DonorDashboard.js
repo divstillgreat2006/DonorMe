@@ -43,7 +43,7 @@ try {
   RNMaps = null;
 }
 
-const FALLBACK_API_URL = 'http://192.168.68.109:5000/api/v1';
+const FALLBACK_API_URL = 'https://donorme-api.onrender.com/api/v1';
 const STATUS_FILTERS = ['All', 'Active', 'Pending', 'Fulfilled', 'Cancelled'];
 const NOTIF_FILTERS = ['All', 'Requests', 'Comments', 'Messages'];
 

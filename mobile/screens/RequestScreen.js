@@ -66,7 +66,7 @@ const FALLBACK_LOCATIONS = [
 export default function RequestScreen({
   currentUser,
   authToken = '',
-  apiUrl = 'http://localhost:5000/api/v1',
+  apiUrl = 'https://donorme-api.onrender.com/api/v1',
   activeTab = 'Home',
   editingRequest = null,
   onNavigate,
