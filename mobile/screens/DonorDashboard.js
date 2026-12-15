@@ -486,7 +486,6 @@ export default function DonorDashboard({
   const knownCommentCountsRef = useRef(new Map());
   const knownAccountKeysRef = useRef(new Set());
   const knownIncomingMsgIdsRef = useRef(new Set());
-  const deletedCommentIdsRef = useRef(new Set());
   const deletedMessageKeysRef = useRef(new Set());
   const readNotifIdsRef = useRef(new Set());
   const seenDonorApptMetaRef = useRef(new Map());
@@ -1357,10 +1356,7 @@ export default function DonorDashboard({
               const rId = getRequestId(reqItem);
               if (rId && Array.isArray(reqItem.comments)) {
                 const filteredComments = reqItem.comments
-                  .map((c, idx) => normalizeComment(c, rId, idx))
-                  .filter(
-                    (cmt) => !deletedCommentIdsRef.current.has(String(cmt.id))
-                  );
+                  .map((c, idx) => normalizeComment(c, rId, idx));
                 if (filteredComments.length > 0) {
                   next[rId] = filteredComments;
                 } else if (!next[rId]) {
@@ -1414,7 +1410,7 @@ export default function DonorDashboard({
                   const latestId = String(
                     latestComment?._id || latestComment?.id || ''
                   );
-                  if (!deletedCommentIdsRef.current.has(latestId)) {
+                  if (true) {
                     const commenterName =
                       latestComment?.authorName ||
                       latestComment?.userName ||
@@ -1778,10 +1774,7 @@ export default function DonorDashboard({
         if (Array.isArray(data?.comments)) {
           setCommentsByPost((prev) => {
             const normalized = data.comments
-              .map((c, idx) => normalizeComment(c, reqId, idx))
-              .filter(
-                (cmt) => !deletedCommentIdsRef.current.has(String(cmt.id))
-              );
+              .map((c, idx) => normalizeComment(c, reqId, idx));
             knownCommentCountsRef.current.set(reqId, normalized.length);
             return { ...prev, [reqId]: normalized };
           });
@@ -1800,40 +1793,6 @@ export default function DonorDashboard({
       activeTab
     );
   };
-
-  const handleDeleteComment = useCallback(
-    async (item, commentId) => {
-      const reqId = getRequestId(item);
-      const targetCommentId = String(commentId || '').trim();
-      if (!reqId || !targetCommentId) return;
-
-      deletedCommentIdsRef.current.add(targetCommentId);
-
-      setCommentsByPost((prev) => {
-        const current = prev[reqId] || [];
-        const nextList = current.filter(
-          (c) => String(c?.id || c?._id || '').trim() !== targetCommentId
-        );
-        knownCommentCountsRef.current.set(reqId, nextList.length);
-        return { ...prev, [reqId]: nextList };
-      });
-
-      try {
-        await fetch(
-          `${apiUrl}/requests/${encodeURIComponent(
-            reqId
-          )}/comments/${encodeURIComponent(targetCommentId)}`,
-          {
-            method: 'DELETE',
-            headers: buildHeaders(),
-          }
-        );
-      } catch {
-        // Keep local removal if offline
-      }
-    },
-    [apiUrl, buildHeaders]
-  );
 
   const handleRespondToRequest = async () => {
     if (!selectedRequest) return;
@@ -2152,17 +2111,6 @@ export default function DonorDashboard({
                         </TouchableOpacity>
                         <View style={styles.commentRightMeta}>
                           <Text style={styles.commentTime}>{cmt.time}</Text>
-                          <TouchableOpacity
-                            style={styles.commentDeleteBtn}
-                            activeOpacity={0.75}
-                            onPress={() => handleDeleteComment(item, cmt.id)}
-                          >
-                            <Ionicons
-                              name="trash-outline"
-                              size={14}
-                              color="#C62828"
-                            />
-                          </TouchableOpacity>
                         </View>
                       </View>
                       <Text style={styles.commentBody}>{cmt.text}</Text>
@@ -3439,7 +3387,6 @@ const styles = StyleSheet.create({
   commentAuthor: { fontSize: 12, fontWeight: 'bold', color: '#C62828', flexShrink: 1 },
   commentRightMeta: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   commentTime: { fontSize: 10, color: '#999999' },
-  commentDeleteBtn: { padding: 3 },
   commentBody: { fontSize: 12, color: '#333333' },
   commentComposer: {
     flexDirection: 'row',
